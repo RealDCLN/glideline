@@ -1,0 +1,521 @@
+--[[
+    GlideLine v0.4.0
+    GTA-V-style bike glide for GTA VI (build 1.0.2.1) running VISE 0.4.0+.
+
+    Ride a bicycle or motorcycle, get airborne, lean back and hold your speed.
+    The bike keeps its momentum, eases into a shallow climbing glide, and only
+    trades height for speed the way the original does.
+
+    F9      toggle GlideLine on/off
+    Menu    VISE overlay -> Extensions -> GlideLine for live tuning
+]]
+
+local PREFIX = "[glideline] "
+local VERSION = "0.4.0"
+
+local VC_MOTORCYCLE = 8
+local VC_CYCLE = 13
+
+-- ---------------------------------------------------------------------------
+-- Settings (persisted through vise.storage)
+-- ---------------------------------------------------------------------------
+local cfg = {
+    enabled = true,
+    thrust = 3.0,         -- m/s^2 added along the bike's heading while gliding
+    climb = 2.5,          -- m/s, best climb rate at full lean and full speed
+    sink = 1.2,           -- m/s, descent at shallow lean
+    response = 0.55,      -- s, how gently vertical speed eases toward its target
+    ramp = 0.8,           -- s, how long the glide takes to reach full strength
+    align = 2.0,          -- 1/s, how fast horizontal travel follows the bike
+    bleed = 1.0,          -- 1/s, how fast speed above cruise bleeds off
+    cruise = 45.0,        -- m/s, speed above this bleeds off instead of building
+    max_speed = 70.0,     -- m/s hard cap
+    min_speed = 6.0,      -- m/s needed to start a glide
+    min_lean = 0.22,      -- nose-up amount (forward z) needed to start a glide
+    min_height = 1.2,     -- metres above ground needed to start a glide
+    require_throttle = false,
+    hud = true,
+    debug = true,
+    hotkey = "F9",
+    gravity_off_value = false,
+}
+
+local function load_number(key: string, fallback: number): number
+    local v = vise.storage.get(key)
+    return if type(v) == "number" then v else fallback
+end
+
+local function load_bool(key: string, fallback: boolean): boolean
+    local v = vise.storage.get(key)
+    return if type(v) == "boolean" then v else fallback
+end
+
+local function save(key: string, value: any)
+    vise.storage.set(key, value)
+end
+
+for key, fallback in pairs({
+    thrust = cfg.thrust,
+    climb = cfg.climb,
+    sink = cfg.sink,
+    response = cfg.response,
+    ramp = cfg.ramp,
+    align = cfg.align,
+    bleed = cfg.bleed,
+    cruise = cfg.cruise,
+    max_speed = cfg.max_speed,
+    min_speed = cfg.min_speed,
+    min_lean = cfg.min_lean,
+    min_height = cfg.min_height,
+}) do
+    cfg[key] = load_number("gl." .. key, fallback)
+end
+cfg.enabled = load_bool("gl.enabled", cfg.enabled)
+cfg.require_throttle = load_bool("gl.require_throttle", cfg.require_throttle)
+cfg.hud = load_bool("gl.hud", cfg.hud)
+cfg.debug = load_bool("gl.debug", cfg.debug)
+
+local best_glide: number = math.max(0.0, load_number("gl.best_time", 0.0))
+
+-- ---------------------------------------------------------------------------
+-- State (written on tick, read by the HUD/menu)
+-- ---------------------------------------------------------------------------
+local st = {
+    active = false,
+    veh = nil,
+    grav_off = false,
+    bike = false,
+    lean = 0.0,
+    speed = 0.0,
+    alt = 0.0,
+    vz = 0.0,
+    strength = 0.0,
+    glide_time = 0.0,
+    total_glides = 0,
+    status = "IDLE",
+}
+
+local beam = { speed = 0.0, lean = 0.0, alt = 0.0 }
+local debug_accum = 0.0
+local dbg = { air = false, wheels = true, vz = 0.0, target = 0.0, angle = 0.0, hs = 0.0 }
+
+local function log(msg: string)
+    vise.log(PREFIX .. msg)
+end
+
+local function nat(name: string, sig: string, ...: any): ...any
+    return pcall(vise.native.call, name, sig, ...)
+end
+
+local function release(reason: string)
+    if st.veh ~= nil and st.grav_off then
+        if vise.native.handle_valid(st.veh) then
+            nat("VEHICLE::SET_VEHICLE_GRAVITY", "h,b->", st.veh, not cfg.gravity_off_value)
+        end
+        st.grav_off = false
+    end
+    if st.active then
+        if st.glide_time > best_glide then
+            best_glide = st.glide_time
+            save("gl.best_time", math.floor(best_glide * 100.0) / 100.0)
+        end
+        log(string.format(
+            "glide ended (%s): %.2fs, %.1f m/s, %.1f m alt",
+            reason, st.glide_time, st.speed, st.alt
+        ))
+    end
+    st.active = false
+    st.strength = 0.0
+    st.glide_time = 0.0
+end
+
+local function throttle_held(): boolean
+    if vise.input.is_down("W") then
+        return true
+    end
+    return vise.input.pad_axis("RT") > 0.15
+end
+
+-- Direction the bike is pointing, flattened to the ground plane. When the nose
+-- is near vertical the forward vector has no usable horizontal part, so fall
+-- back to the yaw of the bike.
+local function travel_dir(veh: any, fx: number, fy: number): (number, number)
+    local fh = math.sqrt(fx * fx + fy * fy)
+    if fh > 0.08 then
+        return fx / fh, fy / fh
+    end
+    local ok_rot, _, _, yaw = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", veh, 2)
+    if ok_rot and type(yaw) == "number" then
+        return -math.sin(yaw), math.cos(yaw)
+    end
+    return 0.0, 1.0
+end
+
+-- ---------------------------------------------------------------------------
+-- Tick: read the bike, drive the glide
+-- ---------------------------------------------------------------------------
+vise.on_tick(function(dt: number)
+    local safe_dt = if dt > 0.0 and dt < 0.25 then dt else 0.0
+
+    if vise.input.just_pressed(cfg.hotkey) then
+        cfg.enabled = not cfg.enabled
+        save("gl.enabled", cfg.enabled)
+        if not cfg.enabled then
+            release("disabled")
+        end
+        log(if cfg.enabled then "enabled" else "disabled")
+    end
+
+    if not vise.native.available() then
+        st.status = "NO NATIVES"
+        return
+    end
+
+    local ok_ped, ped = nat("PLAYER::PLAYER_PED_ID", "->h")
+    if not ok_ped or not vise.native.handle_valid(ped) then
+        release("no ped")
+        st.status = "NO PED"
+        return
+    end
+
+    local ok_veh, veh = nat("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ped, false)
+    if not ok_veh or not vise.native.handle_valid(veh) then
+        release("on foot")
+        st.veh = nil
+        st.bike = false
+        st.status = "ON FOOT"
+        return
+    end
+
+    if st.veh ~= veh then
+        if st.active or st.grav_off then
+            release("vehicle change")
+        end
+        st.veh = veh
+        st.bike = false
+        local ok_cls, cls = nat("VEHICLE::GET_VEHICLE_CLASS", "h->i32", veh)
+        if ok_cls and (cls == VC_MOTORCYCLE or cls == VC_CYCLE) then
+            st.bike = true
+        else
+            local ok_model, model = nat("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
+            if ok_model and type(model) == "string" then
+                local ok_b1, b1 = nat("VEHICLE::IS_THIS_MODEL_A_BIKE", "u64->b", model)
+                local ok_b2, b2 = nat("VEHICLE::IS_THIS_MODEL_A_BICYCLE", "u64->b", model)
+                st.bike = (ok_b1 and b1 == true) or (ok_b2 and b2 == true)
+            end
+        end
+        log(string.format("vehicle %s (class %s, bike=%s)",
+            tostring(veh):sub(1, 12),
+            tostring(ok_cls and cls or "?"),
+            tostring(st.bike)))
+    end
+
+    st.status = if st.bike then "BIKE" else "NOT A BIKE"
+
+    if not st.bike then
+        if st.active then
+            release("not a bike")
+        end
+        return
+    end
+
+    local ok_air, in_air = nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", veh)
+    local ok_alt, alt = nat("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h->f32", veh)
+    local ok_fwd, fx, fy, fz = nat("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", veh)
+    local ok_spd, speed = nat("ENTITY::GET_ENTITY_SPEED", "h->f32", veh)
+    local ok_vel, vx, vy, vz = nat("ENTITY::GET_ENTITY_SPEED_VECTOR", "h,b->v3", veh, false)
+    local ok_onw, on_wheels = nat("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS", "h->b", veh)
+
+    if not (ok_air and ok_alt and ok_fwd and ok_spd and ok_vel) then
+        st.status = "NATIVE ERROR"
+        release("native error")
+        return
+    end
+
+    local lean = math.clamp(fz, -1.0, 1.0)
+    local airborne = in_air == true
+
+    st.lean = lean
+    st.speed = speed
+    st.alt = alt
+    st.vz = vz
+    beam.speed, beam.lean, beam.alt = speed, lean, alt
+
+    dbg.air = airborne
+    dbg.wheels = ok_onw and on_wheels == true
+    dbg.vz = vz
+
+    if not cfg.enabled then
+        st.status = "OFF"
+        if st.active then
+            release("disabled")
+        end
+        return
+    end
+
+    local want = airborne
+        and speed > cfg.min_speed
+        and lean > cfg.min_lean
+        and alt > cfg.min_height
+
+    if want and cfg.require_throttle and not throttle_held() then
+        want = false
+    end
+
+    if not st.active then
+        if not want then
+            st.status = if airborne then "AIRBORNE" else "GROUND"
+            return
+        end
+
+        st.active = true
+        st.strength = 0.0
+        st.glide_time = 0.0
+        if not st.grav_off then
+            st.grav_off = nat("VEHICLE::SET_VEHICLE_GRAVITY", "h,b->", veh, cfg.gravity_off_value)
+        end
+        st.total_glides += 1
+        log(string.format(
+            "glide started: speed %.1f m/s, lean %.2f, fwd(%.2f,%.2f,%.2f), alt %.1f, vz %.1f, gravity_off=%s",
+            speed, lean, fx, fy, fz, alt, vz, tostring(st.grav_off)
+        ))
+    end
+
+    local still_ok = cfg.enabled
+        and airborne
+        and speed > cfg.min_speed * 0.5
+        and lean > cfg.min_lean * 0.5
+        and alt > 0.4
+
+    if not still_ok then
+        release(if not airborne then "landed" elseif lean <= cfg.min_lean * 0.5 then "nose down" else "too slow")
+        st.status = "GROUND"
+        return
+    end
+
+    st.glide_time += safe_dt
+
+    -- The glide eases in rather than snapping on: strength ramps 0 -> 1 over
+    -- cfg.ramp seconds, so the acceleration builds the way the original does.
+    st.strength = math.clamp(st.strength + (if cfg.ramp > 0.01 then safe_dt / cfg.ramp else 1.0), 0.0, 1.0)
+    local strength = st.strength
+
+    -- Lean is the only thing that decides how much height you are willing to
+    -- trade for, measured past the minimum that started the glide so a small
+    -- pull-back cannot kick you upwards.
+    local lean_excess = math.clamp((lean - cfg.min_lean) / (1.0 - cfg.min_lean), 0.0, 1.0)
+
+    local dirx, diry = travel_dir(veh, fx, fy)
+
+    -- Keep every bit of horizontal momentum and add a gentle push along the
+    -- direction the bike is pointing, steering it round gradually.
+    local hs = math.sqrt(vx * vx + vy * vy)
+    local ux, uy = dirx, diry
+    if hs > 0.05 then
+        ux, uy = vx / hs, vy / hs
+    end
+    local align = math.clamp(cfg.align * safe_dt * strength, 0.0, 1.0)
+    local mx = ux + (dirx - ux) * align
+    local my = uy + (diry - uy) * align
+    local ml = math.sqrt(mx * mx + my * my)
+    if ml > 1e-4 then
+        mx, my = mx / ml, my / ml
+    end
+
+    local nhs = hs + cfg.thrust * strength * safe_dt
+    if nhs > cfg.cruise then
+        nhs = nhs - (nhs - cfg.cruise) * math.clamp(cfg.bleed * safe_dt, 0.0, 1.0)
+    end
+    nhs = math.min(nhs, cfg.max_speed)
+
+    -- Vertical speed is eased toward a target instead of being integrated from a
+    -- thrust vector, so a raised nose can never become a rocket: the most you
+    -- get is cfg.climb metres per second, and that needs a full pull at speed.
+    local speed_factor = math.clamp((hs - cfg.min_speed) / (0.55 * cfg.max_speed), 0.0, 1.0)
+    local authority = lean_excess * (0.35 + 0.65 * speed_factor)
+    local target_vz = cfg.climb * authority - cfg.sink * (1.0 - authority)
+    local ease = if cfg.response > 0.01 then math.clamp(safe_dt / cfg.response, 0.0, 1.0) else 1.0
+    local nz = vz + (target_vz - vz) * ease * strength
+    if nz > cfg.climb * 1.25 then
+        nz = cfg.climb * 1.25
+    end
+
+    local nx, ny = mx * nhs, my * nhs
+
+    dbg.vz = nz
+    dbg.target = target_vz
+    dbg.hs = nhs
+    dbg.angle = if nhs > 0.01 then math.deg(math.atan(nz / nhs)) else 90.0
+
+    if not nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", veh, nx, ny, nz) then
+        release("velocity rejected")
+        return
+    end
+
+    st.status = "GLIDING"
+
+    if cfg.debug then
+        debug_accum += safe_dt
+        if debug_accum >= 0.25 then
+            debug_accum = 0.0
+            log(string.format(
+                "state v=(%.1f,%.1f,%.1f) |v|=%.1f lean=%.2f alt=%.1f vz=%.2f->%.2f top=%.0f deg strength=%.2f grav=%s",
+                nx, ny, nz, math.sqrt(nx * nx + ny * ny + nz * nz), lean, alt, nz, target_vz,
+                dbg.angle, strength, tostring(st.grav_off)
+            ))
+        end
+    end
+end)
+
+vise.on_unload(function(reason)
+    if st.veh ~= nil and st.grav_off and vise.native.handle_valid(st.veh) then
+        nat("VEHICLE::SET_VEHICLE_GRAVITY", "h,b->", st.veh, not cfg.gravity_off_value)
+    end
+    st.grav_off = false
+    st.active = false
+    st.strength = 0.0
+    st.veh = nil
+    log("unloaded (" .. tostring(reason) .. ")")
+end)
+
+-- ---------------------------------------------------------------------------
+-- HUD
+-- ---------------------------------------------------------------------------
+vise.ui.on_hud(function()
+    if not cfg.hud then
+        return
+    end
+    if not st.active and not st.bike then
+        return
+    end
+
+    local w, h = 208.0, 46.0
+    local vw = select(1, vise.ui.viewport_size())
+    local x = if vw > 0 then vw - w - 24.0 else 400.0
+    local y = 24.0
+
+    local accent = if st.active then { 0.36, 0.92, 0.78 } else { 0.55, 0.6, 0.68 }
+    vise.ui.draw_rect(x, y, w, h, 0.06, 0.07, 0.10, 0.82, 6.0)
+    vise.ui.draw_rect(x, y, 3.0, h, accent[1], accent[2], accent[3], 0.95, 2.0)
+
+    vise.ui.draw_text(x + 12.0, y + 6.0, "GLIDELINE", accent[1], accent[2], accent[3], 1.0)
+    vise.ui.draw_text(x + 12.0, y + 22.0, st.status, 0.93, 0.95, 1.0, 1.0)
+
+    if st.active and st.glide_time > 0.05 then
+        vise.ui.draw_text(
+            x + 96.0,
+            y + 22.0,
+            string.format("%.1fs  %.0f km/h", st.glide_time, beam.speed * 3.6),
+            0.82, 0.88, 0.96, 1.0
+        )
+    end
+end)
+
+-- ---------------------------------------------------------------------------
+-- Overlay menu
+-- ---------------------------------------------------------------------------
+vise.ui.on_menu(function()
+    vise.ui.window("GlideLine " .. VERSION, function()
+        vise.ui.text(string.format("Status: %s   glides: %d   best: %.2fs",
+            st.status, st.total_glides, best_glide))
+
+        local next_enabled, changed = vise.ui.checkbox("Enabled (" .. cfg.hotkey .. ")", cfg.enabled)
+        if changed then
+            cfg.enabled = next_enabled
+            save("gl.enabled", cfg.enabled)
+            if not cfg.enabled then
+                release("disabled")
+            end
+        end
+
+        local next_hud, hud_changed = vise.ui.checkbox("Show HUD", cfg.hud)
+        if hud_changed then
+            cfg.hud = next_hud
+            save("gl.hud", cfg.hud)
+        end
+
+        local next_dbg, dbg_changed = vise.ui.checkbox("Log state to vise.log", cfg.debug)
+        if dbg_changed then
+            cfg.debug = next_dbg
+            save("gl.debug", cfg.debug)
+        end
+
+        local next_thr, thr_changed = vise.ui.checkbox("Require throttle (W / RT)", cfg.require_throttle)
+        if thr_changed then
+            cfg.require_throttle = next_thr
+            save("gl.require_throttle", cfg.require_throttle)
+        end
+
+        vise.ui.separator()
+
+        local next_thrust, thrust_changed = vise.ui.slider_float("Thrust", cfg.thrust, 0.0, 20.0)
+        if thrust_changed then
+            cfg.thrust = next_thrust
+            save("gl.thrust", cfg.thrust)
+        end
+
+        local next_climb, climb_changed = vise.ui.slider_float("Max climb (m/s)", cfg.climb, 0.0, 6.0)
+        if climb_changed then
+            cfg.climb = next_climb
+            save("gl.climb", cfg.climb)
+        end
+
+        local next_sink, sink_changed = vise.ui.slider_float("Sink (m/s)", cfg.sink, 0.0, 5.0)
+        if sink_changed then
+            cfg.sink = next_sink
+            save("gl.sink", cfg.sink)
+        end
+
+        local next_resp, resp_changed = vise.ui.slider_float("Response (s)", cfg.response, 0.1, 1.5)
+        if resp_changed then
+            cfg.response = next_resp
+            save("gl.response", cfg.response)
+        end
+
+        local next_ramp, ramp_changed = vise.ui.slider_float("Ramp-up (s)", cfg.ramp, 0.0, 2.5)
+        if ramp_changed then
+            cfg.ramp = next_ramp
+            save("gl.ramp", cfg.ramp)
+        end
+
+        local next_cruise, cruise_changed = vise.ui.slider_float("Cruise speed (m/s)", cfg.cruise, 10.0, 90.0)
+        if cruise_changed then
+            cfg.cruise = next_cruise
+            save("gl.cruise", cfg.cruise)
+        end
+
+        local next_max, max_changed = vise.ui.slider_float("Max speed (m/s)", cfg.max_speed, 10.0, 120.0)
+        if max_changed then
+            cfg.max_speed = next_max
+            save("gl.max_speed", cfg.max_speed)
+        end
+
+        local next_mins, mins_changed = vise.ui.slider_float("Min speed (m/s)", cfg.min_speed, 1.0, 30.0)
+        if mins_changed then
+            cfg.min_speed = next_mins
+            save("gl.min_speed", cfg.min_speed)
+        end
+
+        local next_lean, lean_changed = vise.ui.slider_float("Min lean", cfg.min_lean, 0.05, 1.0)
+        if lean_changed then
+            cfg.min_lean = next_lean
+            save("gl.min_lean", cfg.min_lean)
+        end
+
+        vise.ui.separator()
+        vise.ui.text(string.format(
+            "speed %.1f m/s  lean %.2f  alt %.1f m  vz %.2f",
+            beam.speed, beam.lean, beam.alt, dbg.vz
+        ))
+        vise.ui.text(string.format("air=%s wheels=%s  top %.0f deg  target %+.2f  strength %.2f",
+            tostring(dbg.air), tostring(dbg.wheels), dbg.angle, dbg.target, st.strength))
+    end, { x = 64.0, y = 48.0, w = 380.0, h = 540.0 })
+end)
+
+log(string.format(
+    "loaded v%s on VISE %s (natives=%s, gravity_off_value=%s)",
+    VERSION,
+    vise.version().version,
+    tostring(vise.native.available()),
+    tostring(cfg.gravity_off_value)
+))
