@@ -506,6 +506,11 @@ local function ensure_fonts()
     if ok3 and type(id3) == "number" then
         font_detail = id3
     end
+    if font_title ~= nil or font_status ~= nil or font_detail ~= nil then
+        log("hud font loaded from scripts/fonts/Rajdhani-SemiBold.ttf")
+    else
+        log("hud font not found, HUD falls back to the overlay font (small)")
+    end
 end
 
 local function text_width(text: string, font_id: number?): number
