@@ -1,16 +1,18 @@
 --[[
-    GlideLine v0.7.0
+    GlideLine v1.0.0
     GTA-V-style bike glide for GTA VI (build 1.0.2.1) running VISE 0.4.0+.
 
-    Ride a bicycle or motorcycle, get airborne, hold the bike at the right pitch
-    and it carries you. Too flat and you fall, too far back and you fall.
+    Ride a bicycle or motorcycle, get airborne with speed on, hold the bike at
+    the right pitch and it carries you. Too flat and it is just a fall. Too far
+    back and it is just a fall the other way.
 
     F9      toggle GlideLine on/off
-    Menu    VISE overlay -> Extensions -> GlideLine for live tuning
+    Insert  VISE overlay: HUD, live tuning and this script's settings
+
 ]]
 
 local PREFIX = "[glideline] "
-local VERSION = "0.7.0"
+local VERSION = "1.0.0"
 
 local VC_MOTORCYCLE = 8
 local VC_CYCLE = 13
@@ -32,9 +34,11 @@ local cfg = {
     bleed = 1.0,           -- 1/s, how fast speed above cruise bleeds off
     cruise = 45.0,         -- m/s, speed above this bleeds off instead of building
     max_speed = 70.0,      -- m/s hard cap
-    min_speed = 6.0,       -- m/s needed to start a glide
-    ideal_pitch = 28.0,    -- degrees nose-up at the sweet spot
-    pitch_window = 14.0,   -- degrees either side of it that still flies
+    min_speed = 8.0,       -- m/s below which the angle does nothing at all
+    full_speed = 24.0,     -- m/s at which the bike gives its full lift
+    ideal_pitch = 30.0,    -- degrees nose-up at the sweet spot
+    fly_window = 12.0,     -- degrees off the sweet spot that still climb
+    glide_window = 28.0,   -- degrees off the sweet spot that still glide at all
     min_height = 1.2,      -- metres above ground needed to start a glide
     hold_time = 0.08,      -- s the pitch has to be right before a glide starts
     require_throttle = false,
@@ -70,7 +74,9 @@ for key, fallback in pairs({
     max_speed = cfg.max_speed,
     min_speed = cfg.min_speed,
     ideal_pitch = cfg.ideal_pitch,
-    pitch_window = cfg.pitch_window,
+    fly_window = cfg.fly_window,
+    glide_window = cfg.glide_window,
+    full_speed = cfg.full_speed,
     min_height = cfg.min_height,
     hold_time = cfg.hold_time,
 }) do
@@ -99,6 +105,8 @@ local st = {
     pitch = 0.0,
     off = 0.0,
     support = 0.0,
+    glide = 0.0,
+    speed_factor = 0.0,
     speed = 0.0,
     alt = 0.0,
     vz = 0.0,
@@ -285,10 +293,24 @@ vise.on_tick(function(dt: number)
     -- drop out of the glide and fall the way the game would otherwise drop you.
     local off = pitch - cfg.ideal_pitch
     local adist = math.abs(off)
-    local in_window = adist <= cfg.pitch_window
-    local hold_window = adist <= cfg.pitch_window * 1.5
+
+    -- Two bands, because the trick has two halves. Inside the narrow one the
+    -- bike is on its sweet spot and gives real lift. Outside it but still inside
+    -- the wide one you are gliding rather than flying: you keep every bit of
+    -- momentum and sink slowly. Past the wide band the mod lets go and the game
+    -- drops you the way it normally would. Being a few degrees off should never
+    -- feel like the mod switched itself off.
+    local fly_d = math.clamp(adist / cfg.fly_window, 0.0, 1.0)
+    local lift = 1.0 - fly_d * fly_d
+    local glide_d = math.clamp(adist / cfg.glide_window, 0.0, 1.0)
+    local glide = 1.0 - glide_d * glide_d
+
+    local in_window = adist <= cfg.glide_window
+    local hold_window = adist <= cfg.glide_window * 1.02
 
     st.off = off
+    st.support = lift
+    st.glide = glide
     dbg.target = off
 
     if not cfg.enabled then
@@ -336,7 +358,7 @@ vise.on_tick(function(dt: number)
 
     local still_ok = cfg.enabled
         and airborne
-        and speed > cfg.min_speed * 0.5
+        and speed > cfg.min_speed * 0.75
         and hold_window
         and alt > 0.4
 
@@ -394,14 +416,12 @@ vise.on_tick(function(dt: number)
 
     local nx, ny = mx * nhs, my * nhs
 
-    -- Support peaks exactly on the sweet spot and falls away to nothing at the
-    -- edge of the window. Cubed so the top of the band is a plateau you can
-    -- actually sit on rather than a spike you have to hit.
-    local d = math.clamp(adist / cfg.pitch_window, 0.0, 1.0)
-    local support = 1.0 - d * d * d
-    local speed_factor = math.clamp(hs / cfg.max_speed, 0.0, 1.0)
-    local target_vz = cfg.climb * support * (0.4 + 0.6 * speed_factor)
-        - cfg.sink * (1.0 - support)
+    -- Speed is the other half of the trick. The same angle at half speed barely
+    -- carries you; only a genuinely fast bike climbs. The exponent keeps mid
+    -- speeds useful instead of making everything under full speed feel dead.
+    local speed_span = math.max(cfg.full_speed - cfg.min_speed, 0.001)
+    local speed_factor = math.clamp((hs - cfg.min_speed) / speed_span, 0.0, 1.0) ^ 0.7
+    local target_vz = cfg.climb * lift * speed_factor - cfg.sink * (1.0 - glide)
 
     local ease = if cfg.response > 0.01 then math.clamp(safe_dt / cfg.response, 0.0, 1.0) else 1.0
     local desired = vz + (target_vz - vz) * ease * strength
@@ -424,7 +444,7 @@ vise.on_tick(function(dt: number)
     dbg.hs = nhs
     dbg.angle = if nhs > 0.01 then math.deg(math.atan(nz / nhs)) else 90.0
 
-    st.support = support
+    st.speed_factor = speed_factor
     st.vz = nz
 
     if not nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", veh, nx, ny, nz) then
@@ -439,8 +459,8 @@ vise.on_tick(function(dt: number)
         if debug_accum >= 0.25 then
             debug_accum = 0.0
             log(string.format(
-                "state pitch=%.0fdeg off=%+.0fdeg sup=%.2f |v|=%.1f vz=%.2f->%.2f top=%.0fdeg strength=%.2f grav=%s",
-                pitch, off, support, math.sqrt(nx * nx + ny * ny + nz * nz),
+                "state pitch=%.0fdeg off=%+.0fdeg lift=%.2f glide=%.2f spd=%.2f |v|=%.1f vz=%.2f->%.2f top=%.0fdeg strength=%.2f grav=%s",
+                pitch, off, lift, glide, speed_factor, math.sqrt(nx * nx + ny * ny + nz * nz),
                 nz, target_vz, dbg.angle, strength, tostring(st.grav_off)
             ))
         end
@@ -461,6 +481,41 @@ end)
 -- ---------------------------------------------------------------------------
 -- HUD
 -- ---------------------------------------------------------------------------
+-- The overlay's own font is small, so the HUD loads its own if the ttf that
+-- ships with the mod is sitting next to it. Missing font is not an error: the
+-- HUD just falls back to the overlay font.
+local have_fonts = false
+local font_title: number? = nil
+local font_status: number? = nil
+local font_detail: number? = nil
+
+local function ensure_fonts()
+    if have_fonts then
+        return
+    end
+    have_fonts = true
+    local ok1, id1 = pcall(vise.ui.load_font, "fonts/Rajdhani-SemiBold.ttf", 24)
+    if ok1 and type(id1) == "number" then
+        font_title = id1
+    end
+    local ok2, id2 = pcall(vise.ui.load_font, "fonts/Rajdhani-SemiBold.ttf", 19)
+    if ok2 and type(id2) == "number" then
+        font_status = id2
+    end
+    local ok3, id3 = pcall(vise.ui.load_font, "fonts/Rajdhani-SemiBold.ttf", 16)
+    if ok3 and type(id3) == "number" then
+        font_detail = id3
+    end
+end
+
+local function text_width(text: string, font_id: number?): number
+    local ok, w = pcall(vise.ui.measure_text, text, font_id)
+    if ok and type(w) == "number" and w > 0.0 then
+        return w
+    end
+    return #text * 9.0
+end
+
 vise.ui.on_hud(function()
     if not cfg.hud then
         return
@@ -469,31 +524,45 @@ vise.ui.on_hud(function()
         return
     end
 
-    local w, h = 208.0, 62.0
+    ensure_fonts()
+
+    local title = "GLIDELINE"
+    local status = st.status
+    local timer = if st.active and st.glide_time > 0.05
+        then string.format("%.1fs  %.0f km/h", st.glide_time, beam.speed * 3.6)
+        else ""
+    local detail = string.format("pitch %.0f  off %+.0f  lift %.0f  glide %.0f",
+        st.pitch, st.off, st.support * 100.0, st.glide * 100.0)
+
+    local pad = 14.0
+    local inner = math.max(
+        text_width(title, font_title),
+        text_width(status, font_status) + text_width(timer, font_status) + 18.0,
+        text_width(detail, font_detail)
+    )
+    local w = math.clamp(inner + pad * 2.0 + 6.0, 240.0, 460.0)
+    local h = 92.0
+
     local vw = select(1, vise.ui.viewport_size())
     local x = if vw > 0 then vw - w - 24.0 else 400.0
     local y = 24.0
 
     local accent = if st.active then { 0.36, 0.92, 0.78 } else { 0.55, 0.6, 0.68 }
-    vise.ui.draw_rect(x, y, w, h, 0.06, 0.07, 0.10, 0.82, 6.0)
-    vise.ui.draw_rect(x, y, 3.0, h, accent[1], accent[2], accent[3], 0.95, 2.0)
+    vise.ui.draw_rect(x, y, w, h, 0.06, 0.07, 0.10, 0.84, 7.0)
+    vise.ui.draw_rect(x, y, 4.0, h, accent[1], accent[2], accent[3], 0.95, 2.0)
 
-    vise.ui.draw_text(x + 12.0, y + 6.0, "GLIDELINE", accent[1], accent[2], accent[3], 1.0)
-    vise.ui.draw_text(x + 12.0, y + 22.0, st.status, 0.93, 0.95, 1.0, 1.0)
+    vise.ui.draw_text(x + pad, y + 6.0, title, accent[1], accent[2], accent[3], 1.0, font_title)
+    vise.ui.draw_text(x + pad, y + 36.0, status, 0.94, 0.96, 1.0, 1.0, font_status)
 
-    if st.active and st.glide_time > 0.05 then
-        vise.ui.draw_text(
-            x + 96.0,
-            y + 22.0,
-            string.format("%.1fs  %.0f km/h", st.glide_time, beam.speed * 3.6),
-            0.82, 0.88, 0.96, 1.0
-        )
+    if timer ~= "" then
+        local tw = text_width(timer, font_status)
+        vise.ui.draw_text(x + w - pad - tw, y + 36.0, timer, 0.82, 0.88, 0.96, 1.0, font_status)
     end
 
-    local detail = string.format("pitch %.0f deg  off %+.0f  sup %.0f%%",
-        st.pitch, st.off, st.support * 100.0)
-    vise.ui.draw_text(x + 12.0, y + 42.0, detail, 0.72, 0.78, 0.88, 1.0)
+    vise.ui.draw_text(x + pad, y + 66.0, detail, 0.74, 0.80, 0.90, 1.0, font_detail)
 end)
+
+
 
 -- ---------------------------------------------------------------------------
 -- Overlay menu
@@ -538,10 +607,22 @@ vise.ui.on_menu(function()
             save("gl.ideal_pitch", cfg.ideal_pitch)
         end
 
-        local next_win, win_changed = vise.ui.slider_float("Window (deg)", cfg.pitch_window, 2.0, 25.0)
-        if win_changed then
-            cfg.pitch_window = next_win
-            save("gl.pitch_window", cfg.pitch_window)
+        local next_fly, fly_changed = vise.ui.slider_float("Fly window (deg)", cfg.fly_window, 2.0, 30.0)
+        if fly_changed then
+            cfg.fly_window = next_fly
+            save("gl.fly_window", cfg.fly_window)
+        end
+
+        local next_gw, gw_changed = vise.ui.slider_float("Glide window (deg)", cfg.glide_window, 5.0, 60.0)
+        if gw_changed then
+            cfg.glide_window = next_gw
+            save("gl.glide_window", cfg.glide_window)
+        end
+
+        local next_full, full_changed = vise.ui.slider_float("Full lift at (m/s)", cfg.full_speed, 5.0, 60.0)
+        if full_changed then
+            cfg.full_speed = next_full
+            save("gl.full_speed", cfg.full_speed)
         end
 
         local next_climb, climb_changed = vise.ui.slider_float("Max climb (m/s)", cfg.climb, 0.0, 6.0)
@@ -593,10 +674,11 @@ vise.ui.on_menu(function()
         end
 
         vise.ui.separator()
-        vise.ui.text(string.format("pitch %.0f deg  off %+.0f  support %.0f%%  top %.0f deg",
-            st.pitch, st.off, st.support * 100.0, dbg.angle))
-        vise.ui.text(string.format("peak this airtime %.0f deg   band %.0f to %.0f",
-            air_peak, cfg.ideal_pitch - cfg.pitch_window, cfg.ideal_pitch + cfg.pitch_window))
+        vise.ui.text(string.format("pitch %.0f deg  off %+.0f  lift %.0f%%  glide %.0f%%",
+            st.pitch, st.off, st.support * 100.0, st.glide * 100.0))
+        vise.ui.text(string.format("speed %.0f km/h  lift factor %.0f%%", st.speed * 3.6, st.speed_factor * 100.0))
+        vise.ui.text(string.format("peak this airtime %.0f deg   glide band %.0f to %.0f",
+            air_peak, cfg.ideal_pitch - cfg.glide_window, cfg.ideal_pitch + cfg.glide_window))
         vise.ui.text(string.format("air=%s wheels=%s  vz %.2f  target %+.2f  strength %.2f",
             tostring(dbg.air), tostring(dbg.wheels), dbg.vz, dbg.target, st.strength))
     end, { x = 64.0, y = 40.0, w = 400.0, h = 640.0 })

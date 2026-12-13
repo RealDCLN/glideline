@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.0.0
+
+First release.
+
+- GTA-V-style glide for bicycles and motorcycles on GTA VI build 1.0.2.1 through VISE.
+- Lift needs speed as well as angle: nothing below 8 m/s (29 km/h), full lift at
+  24 m/s (85 km/h).
+- Two angle bands: a 12 degree fly window around 30 degrees nose-up where the bike
+  climbs, and a 28 degree glide window around it where it still glides and sinks
+  slowly. Past the glide window the mod lets go and the game drops you.
+- HUD in the top right with pitch, angle error, lift and glide, plus a glide timer.
+- Overlay settings window with every value as a live slider, saved between sessions.
+- Larger HUD text through a bundled font, with a fall back to the overlay font if
+  the ttf is missing.
+- Gravity is restored on landing, on foot, on vehicle change, on disable and on
+  script unload, so a glide can never leave a vehicle with gravity switched off.
+
+## 0.9.0
+
+- Speed now matters as much as angle. The old engage threshold was 6 m/s and lift
+  barely changed above it, so any speed worked and the angle was everything. Lift
+  now ramps from nothing at Min speed (8 m/s) to 100% at Full lift at (24 m/s), and
+  below Min speed the angle does nothing at all.
+- The angle is no longer all or nothing. There are two bands now: a narrow Fly
+  window (12 degrees) where you climb, and a wide Glide window (28 degrees) where
+  you keep gliding and sink slowly. Being a few degrees off costs you lift instead
+  of switching the mod off, and it takes 28 degrees of error to drop out.
+- The HUD and menu show lift and glide separately, plus the speed factor, so you
+  can see which of the two you are missing.
+
+## 0.8.0
+
+- Sweet spot set from a real measurement instead of a guess. The log from a live
+  session shows the bike settling at 26 to 36 degrees nose-up while a glide is
+  holding, so the perfect pitch is now 30 degrees with a 13 degree window, i.e.
+  17 to 43 degrees.
+- Fixed: the glide used to stay engaged well past the window, holding the bike up
+  at about 0.6 m/s (a slow hover) even with the nose 20 degrees outside the sweet
+  spot. The release band was 1.5x the window; it is now 1.05x, so leaving the
+  window actually drops you the way the game would.
+- Documented that the VISE overlay (the HUD and the tuning window) is toggled with
+  Insert and has to be enabled in vise.ini.
+
 ## 0.7.0
 
 - Moved the sweet spot down to 28 degrees and widened the band to plus or minus
