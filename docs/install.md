@@ -31,10 +31,20 @@ optional; the HUD just gets smaller without it.
 
 Launch normally, then check `<runner folder>/vise.log` for:
 
-    [glideline] loaded v1.0.0 on VISE 0.2.0 (natives=true, armed=true, gravity_off_value=false)
+    [glideline] loaded v1.0.1 on VISE 0.4.0 (ABI 1.1), platform windows (natives=true, storage=true, hud=true, menu=true, armed=true)
 
 If `natives=false`, VISE found the runner but not the game image. That usually means
 the build is not 1.0.2.1, or VISE was installed next to the wrong executable.
+
+One tick later it checks the natives it needs and says so:
+
+    [glideline] all 10 required natives resolved
+
+If you see `missing natives: ...` instead, the game build has moved one of them and
+the mod will stay inert until VISE covers that build.
+
+`hud=false` or `menu=false` means the overlay bridge is not there. The glide still
+works, there is just no readout and no settings window.
 
 ## 4. Check it works
 

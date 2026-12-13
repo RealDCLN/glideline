@@ -126,6 +126,27 @@ are untested rather than unsupported.
   `DISABLED - F9`, something toggled it; press F9 again.
 - **No HUD at all** — the overlay is off. Set `enable_overlay = true` in `vise.ini`
   next to the runner and restart the game, then press Insert.
+- **`missing natives: ...` in `vise.log`** — the game build has moved one of the
+  natives GlideLine is built on. It will not guess: the mod stays loaded but inert.
+  Check for a VISE update that covers your build. The load line above it says which
+  VISE version and ABI you are on.
+- **`no HUD bridge in this VISE build`** — the overlay is not available, so there is
+  no readout and no settings window. The glide still works; F9 still toggles it.
+
+## Known limitations
+
+- **Bicycles and motorcycles only.** Cars, trucks, boats and anything the game does
+  not class as a bike or bicycle are ignored.
+- **Story mode only.** This is a single-player physics mod. Nothing here is meant for
+  online play.
+- **Not every jump works.** The bike has to be airborne, more than 1.2 m up, inside the
+  glide window, and doing more than 29 km/h. Below that the modifier deliberately does
+  nothing, the same way an unmodified bike would.
+- **Validated on build 1.0.2.1 only.** A game update can move a native out from under
+  it; when that happens `vise.log` names the missing natives and the mod stays inert
+  rather than guessing.
+- **Settings are per script file.** They live in `scripts/.data/glideline.json` and
+  survive updates. Delete that file to reset everything.
 
 ## Uninstall
 

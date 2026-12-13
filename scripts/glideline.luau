@@ -1,5 +1,5 @@
 --[[
-    GlideLine v1.0.0
+    GlideLine v1.0.1
     GTA-V-style bike glide for GTA VI (build 1.0.2.1) running VISE 0.4.0+.
 
     Ride a bicycle or motorcycle, get airborne with speed on, hold the bike at
@@ -12,7 +12,7 @@
 ]]
 
 local PREFIX = "[glideline] "
-local VERSION = "1.0.0"
+local VERSION = "1.0.1"
 
 local VC_MOTORCYCLE = 8
 local VC_CYCLE = 13
@@ -48,18 +48,32 @@ local cfg = {
     gravity_off_value = false,
 }
 
+-- Settings live in VISE's per-script key/value store. If a build does not have
+-- it, the mod runs on its defaults instead of failing to load.
+local storage = if type(vise.storage) == "table" and type(vise.storage.get) == "function"
+    then vise.storage
+    else nil
+
 local function load_number(key: string, fallback: number): number
-    local v = vise.storage.get(key)
-    return if type(v) == "number" then v else fallback
+    if storage == nil then
+        return fallback
+    end
+    local ok, v = pcall(storage.get, key)
+    return if ok and type(v) == "number" then v else fallback
 end
 
 local function load_bool(key: string, fallback: boolean): boolean
-    local v = vise.storage.get(key)
-    return if type(v) == "boolean" then v else fallback
+    if storage == nil then
+        return fallback
+    end
+    local ok, v = pcall(storage.get, key)
+    return if ok and type(v) == "boolean" then v else fallback
 end
 
 local function save(key: string, value: any)
-    vise.storage.set(key, value)
+    if storage ~= nil then
+        pcall(storage.set, key, value)
+    end
 end
 
 for key, fallback in pairs({
@@ -124,17 +138,69 @@ local air_peak = -999.0
 local was_air = false
 local dbg = { air = false, wheels = true, vz = 0.0, target = 0.0, angle = 0.0, hs = 0.0 }
 
+-- Checked once, the first time the native bridge answers, so an unsupported
+-- game build announces itself in the log.
+local natives_checked = false
+local REQUIRED_NATIVES = {
+    "PLAYER::PLAYER_PED_ID",
+    "PED::GET_VEHICLE_PED_IS_USING",
+    "ENTITY::IS_ENTITY_IN_AIR",
+    "ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND",
+    "ENTITY::GET_ENTITY_FORWARD_VECTOR",
+    "ENTITY::GET_ENTITY_SPEED_VECTOR",
+    "ENTITY::GET_ENTITY_SPEED",
+    "VEHICLE::GET_VEHICLE_CLASS",
+    "ENTITY::SET_ENTITY_VELOCITY",
+    "VEHICLE::SET_VEHICLE_GRAVITY",
+}
+
 local function log(msg: string)
     vise.log(PREFIX .. msg)
 end
 
+-- Everything below goes through the runtime's optional surfaces, so each one is
+-- checked rather than assumed: a build missing one should leave the mod running
+-- with a line in the log, not stop the file from loading with no explanation.
+local function runtime_label(): string
+    local ok, info = pcall(vise.version)
+    if ok and type(info) == "table" then
+        return string.format("VISE %s (ABI %s.%s)",
+            tostring(info.version), tostring(info.abi_major), tostring(info.abi_minor))
+    end
+    return "VISE version unknown"
+end
+
+local function platform_label(): string
+    local ok, name = pcall(vise.platform)
+    return if ok and type(name) == "string" then name else "unknown"
+end
+
+local function natives_ready(): boolean
+    if type(vise.native) ~= "table" then
+        return false
+    end
+    local ok, ready = pcall(vise.native.available)
+    return ok and ready == true
+end
+
+local function handle_ok(handle: any): boolean
+    if type(vise.native) ~= "table" or type(vise.native.handle_valid) ~= "function" then
+        return false
+    end
+    local ok, valid = pcall(vise.native.handle_valid, handle)
+    return ok and valid == true
+end
+
 local function nat(name: string, sig: string, ...: any): ...any
+    if type(vise.native) ~= "table" then
+        return false, "no native bridge"
+    end
     return pcall(vise.native.call, name, sig, ...)
 end
 
 local function release(reason: string)
     if st.veh ~= nil and st.grav_off then
-        if vise.native.handle_valid(st.veh) then
+        if handle_ok(st.veh) then
             nat("VEHICLE::SET_VEHICLE_GRAVITY", "h,b->", st.veh, not cfg.gravity_off_value)
         end
         st.grav_off = false
@@ -156,10 +222,20 @@ local function release(reason: string)
 end
 
 local function throttle_held(): boolean
-    if vise.input.is_down("W") then
+    if type(vise.input) ~= "table" then
+        return false
+    end
+    local ok_key, down = pcall(vise.input.is_down, "W")
+    if ok_key and down == true then
         return true
     end
-    return vise.input.pad_axis("RT") > 0.15
+    if type(vise.input.pad_axis) == "function" then
+        local ok_axis, value = pcall(vise.input.pad_axis, "RT")
+        if ok_axis and type(value) == "number" and value > 0.15 then
+            return true
+        end
+    end
+    return false
 end
 
 -- Direction the bike is pointing, flattened to the ground plane. When the nose
@@ -186,7 +262,10 @@ vise.on_tick(function(dt: number)
     -- Give the input layer half a second to settle before trusting the hotkey,
     -- so a key state read at load time cannot toggle the mod by itself.
     since_load += safe_dt
-    if since_load > 0.5 and vise.input.just_pressed(cfg.hotkey) then
+    local ok_hotkey, hotkey_pressed = pcall(function(): boolean
+        return vise.input.just_pressed(cfg.hotkey) == true
+    end)
+    if since_load > 0.5 and ok_hotkey and hotkey_pressed then
         cfg.enabled = not cfg.enabled
         save("gl.enabled", cfg.enabled)
         if not cfg.enabled then
@@ -195,20 +274,40 @@ vise.on_tick(function(dt: number)
         log(if cfg.enabled then "enabled" else "disabled")
     end
 
-    if not vise.native.available() then
+    if not natives_ready() then
         st.status = "NO NATIVES"
         return
     end
 
+    -- Once the bridge is up, confirm the handful of natives the glide is built
+    -- on. If a game update moves one of them, this is the line that says so
+    -- instead of the mod silently doing nothing.
+    if not natives_checked then
+        natives_checked = true
+        local missing = {}
+        for _, required in ipairs(REQUIRED_NATIVES) do
+            local ok_resolve, address = pcall(vise.native.resolve, required)
+            if not ok_resolve or address == nil then
+                table.insert(missing, required)
+            end
+        end
+        if #missing > 0 then
+            log("missing natives: " .. table.concat(missing, ", ") ..
+                " - this game build may not be supported")
+        else
+            log(string.format("all %d required natives resolved", #REQUIRED_NATIVES))
+        end
+    end
+
     local ok_ped, ped = nat("PLAYER::PLAYER_PED_ID", "->h")
-    if not ok_ped or not vise.native.handle_valid(ped) then
+    if not ok_ped or not handle_ok(ped) then
         release("no ped")
         st.status = "NO PED"
         return
     end
 
     local ok_veh, veh = nat("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", ped, false)
-    if not ok_veh or not vise.native.handle_valid(veh) then
+    if not ok_veh or not handle_ok(veh) then
         release("on foot")
         st.veh = nil
         st.bike = false
@@ -468,7 +567,7 @@ vise.on_tick(function(dt: number)
 end)
 
 vise.on_unload(function(reason)
-    if st.veh ~= nil and st.grav_off and vise.native.handle_valid(st.veh) then
+    if st.veh ~= nil and st.grav_off and handle_ok(st.veh) then
         nat("VEHICLE::SET_VEHICLE_GRAVITY", "h,b->", st.veh, not cfg.gravity_off_value)
     end
     st.grav_off = false
@@ -494,6 +593,10 @@ local function ensure_fonts()
         return
     end
     have_fonts = true
+    if type(vise.ui.load_font) ~= "function" then
+        log("hud font API unavailable; the HUD uses the overlay font")
+        return
+    end
     local ok1, id1 = pcall(vise.ui.load_font, "fonts/Rajdhani-SemiBold.ttf", 24)
     if ok1 and type(id1) == "number" then
         font_title = id1
@@ -521,7 +624,7 @@ local function text_width(text: string, font_id: number?): number
     return #text * 9.0
 end
 
-vise.ui.on_hud(function()
+local function draw_hud()
     if not cfg.hud then
         return
     end
@@ -548,7 +651,10 @@ vise.ui.on_hud(function()
     local w = math.clamp(inner + pad * 2.0 + 6.0, 240.0, 460.0)
     local h = 92.0
 
-    local vw = select(1, vise.ui.viewport_size())
+    local ok_vw, vw = pcall(vise.ui.viewport_size)
+    if not ok_vw or type(vw) ~= "number" then
+        vw = 0.0
+    end
     local x = if vw > 0 then vw - w - 24.0 else 400.0
     local y = 24.0
 
@@ -565,14 +671,14 @@ vise.ui.on_hud(function()
     end
 
     vise.ui.draw_text(x + pad, y + 66.0, detail, 0.74, 0.80, 0.90, 1.0, font_detail)
-end)
+end
 
 
 
 -- ---------------------------------------------------------------------------
 -- Overlay menu
 -- ---------------------------------------------------------------------------
-vise.ui.on_menu(function()
+local function draw_menu()
     vise.ui.window("GlideLine " .. VERSION, function()
         vise.ui.text(string.format("Status: %s   glides: %d   best: %.2fs",
             st.status, st.total_glides, best_glide))
@@ -687,13 +793,50 @@ vise.ui.on_menu(function()
         vise.ui.text(string.format("air=%s wheels=%s  vz %.2f  target %+.2f  strength %.2f",
             tostring(dbg.air), tostring(dbg.wheels), dbg.vz, dbg.target, st.strength))
     end, { x = 64.0, y = 40.0, w = 400.0, h = 640.0 })
-end)
+end
+
+-- ---------------------------------------------------------------------------
+-- Attach the UI
+-- ---------------------------------------------------------------------------
+-- The HUD and the settings window are drawn by VISE's overlay. A build without
+-- that bridge, or a vise.ini with enable_overlay = false, should still glide,
+-- so this warns in the log instead of failing.
+local function ui_has(name: string): boolean
+    if type(vise.ui) ~= "table" then
+        return false
+    end
+    return type(vise.ui[name]) == "function"
+end
+
+local hud_registered = false
+local menu_registered = false
+
+if ui_has("on_hud") then
+    hud_registered = pcall(vise.ui.on_hud, draw_hud) == true
+    if not hud_registered then
+        log("HUD registration was rejected; no on-screen readout this session")
+    end
+else
+    log("no HUD bridge in this VISE build; the readout is unavailable")
+end
+
+if ui_has("on_menu") then
+    menu_registered = pcall(vise.ui.on_menu, draw_menu) == true
+    if not menu_registered then
+        log("menu registration was rejected; the settings window is unavailable")
+    end
+else
+    log("no menu bridge in this VISE build; the settings window is unavailable")
+end
 
 log(string.format(
-    "loaded v%s on VISE %s (natives=%s, armed=%s, gravity_off_value=%s)",
+    "loaded v%s on %s, platform %s (natives=%s, storage=%s, hud=%s, menu=%s, armed=%s)",
     VERSION,
-    vise.version().version,
-    tostring(vise.native.available()),
-    tostring(cfg.enabled),
-    tostring(cfg.gravity_off_value)
+    runtime_label(),
+    platform_label(),
+    tostring(natives_ready()),
+    tostring(storage ~= nil),
+    tostring(hud_registered),
+    tostring(menu_registered),
+    tostring(cfg.enabled)
 ))

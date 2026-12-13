@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.1
+
+Hardening. No change to how the glide feels.
+
+- Every optional VISE surface is checked before it is used: the key/value store,
+  the input layer, the UI bridges and the native bridge. A build that is missing
+  one now runs on defaults with a line in the log, instead of the whole script
+  failing to load and doing nothing with no explanation.
+- The load line reports the VISE version, ABI, platform and which parts are
+  available, so a bug report carries its own context.
+- The first tick after the native bridge comes up resolves the ten natives the
+  glide is built on and logs any that are missing. That is what an unsupported
+  game build looks like, and it used to look like a mod that silently did nothing.
+- The HUD font either loads or says why it fell back.
+
 ## 1.0.0
 
 First release.
