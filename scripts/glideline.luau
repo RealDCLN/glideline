@@ -1,5 +1,5 @@
 --[[
-    GlideLine v0.4.2
+    GlideLine v0.5.0
     GTA-V-style bike glide for GTA VI (build 1.0.2.1) running VISE 0.4.0+.
 
     Ride a bicycle or motorcycle, get airborne, lean back and hold your speed.
@@ -11,7 +11,7 @@
 ]]
 
 local PREFIX = "[glideline] "
-local VERSION = "0.4.2"
+local VERSION = "0.5.0"
 
 local VC_MOTORCYCLE = 8
 local VC_CYCLE = 13
@@ -22,7 +22,7 @@ local VC_CYCLE = 13
 local cfg = {
     enabled = true,
     thrust = 3.0,         -- m/s^2 added along the bike's heading while gliding
-    climb = 2.5,          -- m/s, best climb rate at full lean and full speed
+    climb = 2.0,          -- m/s, best climb rate, reached only on the sweet spot
     sink = 1.2,           -- m/s, descent at shallow lean
     response = 0.55,      -- s, how gently vertical speed eases toward its target
     ramp = 0.8,           -- s, how long the glide takes to reach full strength
@@ -31,7 +31,8 @@ local cfg = {
     cruise = 45.0,        -- m/s, speed above this bleeds off instead of building
     max_speed = 70.0,     -- m/s hard cap
     min_speed = 6.0,      -- m/s needed to start a glide
-    min_lean = 0.22,      -- nose-up amount (forward z) needed to start a glide
+    ideal_lean = 0.60,    -- forward.z at the sweet spot (about 37 degrees nose up)
+    lean_window = 0.075,  -- how far off the sweet spot still flies at all
     min_height = 1.2,     -- metres above ground needed to start a glide
     require_throttle = false,
     hud = true,
@@ -65,7 +66,8 @@ for key, fallback in pairs({
     cruise = cfg.cruise,
     max_speed = cfg.max_speed,
     min_speed = cfg.min_speed,
-    min_lean = cfg.min_lean,
+    ideal_lean = cfg.ideal_lean,
+    lean_window = cfg.lean_window,
     min_height = cfg.min_height,
 }) do
     cfg[key] = load_number("gl." .. key, fallback)
@@ -102,7 +104,7 @@ local st = {
 local beam = { speed = 0.0, lean = 0.0, alt = 0.0 }
 local since_load = 0.0
 local debug_accum = 0.0
-local dbg = { air = false, wheels = true, vz = 0.0, target = 0.0, angle = 0.0, hs = 0.0 }
+local dbg = { air = false, wheels = true, vz = 0.0, target = 0.0, angle = 0.0, hs = 0.0, support = 0.0, off = 0.0 }
 
 local function log(msg: string)
     vise.log(PREFIX .. msg)
@@ -260,9 +262,16 @@ vise.on_tick(function(dt: number)
         return
     end
 
+    -- How far the nose is from the sweet spot. This is the whole difficulty of the
+    -- trick: too flat gives no lift, and past the window you drop out of the glide
+    -- entirely and fall the way the game would otherwise have you fall.
+    local off = math.abs(lean - cfg.ideal_lean)
+    local in_window = off <= cfg.lean_window
+    local hold_window = off <= cfg.lean_window * 1.6
+
     local want = airborne
         and speed > cfg.min_speed
-        and lean > cfg.min_lean
+        and in_window
         and alt > cfg.min_height
 
     if want and cfg.require_throttle and not throttle_held() then
@@ -291,11 +300,17 @@ vise.on_tick(function(dt: number)
     local still_ok = cfg.enabled
         and airborne
         and speed > cfg.min_speed * 0.5
-        and lean > cfg.min_lean * 0.5
+        and hold_window
         and alt > 0.4
 
     if not still_ok then
-        release(if not airborne then "landed" elseif lean <= cfg.min_lean * 0.5 then "nose down" else "too slow")
+        local why = "too slow"
+        if not airborne then
+            why = "landed"
+        elseif not hold_window then
+            why = if lean > cfg.ideal_lean then "leaned too far back" else "nose down"
+        end
+        release(why)
         st.status = "GROUND"
         return
     end
@@ -306,11 +321,6 @@ vise.on_tick(function(dt: number)
     -- cfg.ramp seconds, so the acceleration builds the way the original does.
     st.strength = math.clamp(st.strength + (if cfg.ramp > 0.01 then safe_dt / cfg.ramp else 1.0), 0.0, 1.0)
     local strength = st.strength
-
-    -- Lean is the only thing that decides how much height you are willing to
-    -- trade for, measured past the minimum that started the glide so a small
-    -- pull-back cannot kick you upwards.
-    local lean_excess = math.clamp((lean - cfg.min_lean) / (1.0 - cfg.min_lean), 0.0, 1.0)
 
     local dirx, diry = travel_dir(veh, fx, fy)
 
@@ -350,9 +360,14 @@ vise.on_tick(function(dt: number)
     -- Vertical speed is eased toward a target instead of being integrated from a
     -- thrust vector, so a raised nose can never become a rocket: the most you
     -- get is cfg.climb metres per second, and that needs a full pull at speed.
-    local speed_factor = math.clamp((hs - cfg.min_speed) / (0.55 * cfg.max_speed), 0.0, 1.0)
-    local authority = lean_excess * (0.35 + 0.65 * speed_factor)
-    local target_vz = cfg.climb * authority - cfg.sink * (1.0 - authority)
+    -- Support peaks exactly on the sweet spot and falls away to nothing at the
+    -- edge of the window, so there is one angle that flies and everything either
+    -- side of it lifts less and less until it stops working.
+    local d = off / cfg.lean_window
+    local support = math.clamp(1.0 - d * d, 0.0, 1.0)
+    local speed_factor = math.clamp(hs / cfg.max_speed, 0.0, 1.0)
+    local target_vz = cfg.climb * support * (0.4 + 0.6 * speed_factor)
+        - cfg.sink * (1.0 - support)
     local ease = if cfg.response > 0.01 then math.clamp(safe_dt / cfg.response, 0.0, 1.0) else 1.0
     local nz = vz + (target_vz - vz) * ease * strength
     if nz > cfg.climb * 1.25 then
@@ -362,6 +377,8 @@ vise.on_tick(function(dt: number)
     dbg.vz = nz
     dbg.target = target_vz
     dbg.hs = nhs
+    dbg.support = support
+    dbg.off = off
     dbg.angle = if nhs > 0.01 then math.deg(math.atan(nz / nhs)) else 90.0
 
     if not nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", veh, nx, ny, nz) then
@@ -376,9 +393,10 @@ vise.on_tick(function(dt: number)
         if debug_accum >= 0.25 then
             debug_accum = 0.0
             log(string.format(
-                "state v=(%.1f,%.1f,%.1f) |v|=%.1f lean=%.2f alt=%.1f vz=%.2f->%.2f top=%.0f deg strength=%.2f grav=%s",
-                nx, ny, nz, math.sqrt(nx * nx + ny * ny + nz * nz), lean, alt, nz, target_vz,
-                dbg.angle, strength, tostring(st.grav_off)
+                "state v=(%.1f,%.1f,%.1f) |v|=%.1f lean=%.0fdeg off=%+.2f sup=%.2f alt=%.1f vz=%.2f->%.2f top=%.0fdeg strength=%.2f grav=%s",
+                nx, ny, nz, math.sqrt(nx * nx + ny * ny + nz * nz),
+                math.deg(math.asin(math.clamp(lean, -1.0, 1.0))), off, support,
+                alt, nz, target_vz, dbg.angle, strength, tostring(st.grav_off)
             ))
         end
     end
@@ -513,10 +531,16 @@ vise.ui.on_menu(function()
             save("gl.min_speed", cfg.min_speed)
         end
 
-        local next_lean, lean_changed = vise.ui.slider_float("Min lean", cfg.min_lean, 0.05, 1.0)
-        if lean_changed then
-            cfg.min_lean = next_lean
-            save("gl.min_lean", cfg.min_lean)
+        local next_ideal, ideal_changed = vise.ui.slider_float("Perfect lean", cfg.ideal_lean, 0.30, 0.90)
+        if ideal_changed then
+            cfg.ideal_lean = next_ideal
+            save("gl.ideal_lean", cfg.ideal_lean)
+        end
+
+        local next_win, win_changed = vise.ui.slider_float("Window", cfg.lean_window, 0.02, 0.20)
+        if win_changed then
+            cfg.lean_window = next_win
+            save("gl.lean_window", cfg.lean_window)
         end
 
         vise.ui.separator()
@@ -524,9 +548,12 @@ vise.ui.on_menu(function()
             "speed %.1f m/s  lean %.2f  alt %.1f m  vz %.2f",
             beam.speed, beam.lean, beam.alt, dbg.vz
         ))
-        vise.ui.text(string.format("air=%s wheels=%s  top %.0f deg  target %+.2f  strength %.2f",
-            tostring(dbg.air), tostring(dbg.wheels), dbg.angle, dbg.target, st.strength))
-    end, { x = 64.0, y = 48.0, w = 380.0, h = 540.0 })
+        vise.ui.text(string.format("lean %.0f deg  off %+.2f  support %.0f%%  top %.0f deg",
+            math.deg(math.asin(math.clamp(beam.lean, -1.0, 1.0))),
+            dbg.off, dbg.support * 100.0, dbg.angle))
+        vise.ui.text(string.format("air=%s wheels=%s  target %+.2f m/s  strength %.2f",
+            tostring(dbg.air), tostring(dbg.wheels), dbg.target, st.strength))
+    end, { x = 64.0, y = 40.0, w = 390.0, h = 620.0 })
 end)
 
 log(string.format(

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+- Reworked lift so that it peaks at one angle instead of growing with lean. Before,
+  leaning further back always flew better; now there is a sweet spot about 37
+  degrees nose-up, a shallow band either side of it, and nothing outside the band.
+- Lean past the window now drops you out of the glide and you fall normally, which
+  is what the original trick did.
+- Engage and release use slightly different bands so holding a good angle does not
+  flicker in and out.
+- Replaced the Min lean slider with Perfect lean and Window, and the HUD, menu and
+  log now report your angle, how far off the sweet spot you are, and the support
+  you are getting.
+
 ## 0.4.2
 
 - Fixed: the glide travelled backwards, climbing towards the bike's nose instead of

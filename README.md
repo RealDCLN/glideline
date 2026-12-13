@@ -42,10 +42,10 @@ you are gliding:
 
 - **Your momentum is never taken away.** The speed you arrived with keeps carrying
   you forward, so a long nose-up glide still travels a long way.
-- **Lean sets how much height you trade for.** Vertical speed eases toward a target
-  instead of being slammed on, and that target tops out at a couple of metres per
-  second. A full pull at speed is a shallow climb of a few degrees, not lift-off.
-  Ease off and you settle into a gentle sink.
+- **One angle works.** Like the original, there is a sweet spot about 37 degrees
+  nose-up. Land on it and you creep upwards at a couple of metres per second. A
+  little under it and you glide forward and gently down. Past it, the mod lets go
+  and you fall the way the game normally drops you.
 - **It ramps in.** The glide builds over the first second rather than snapping on,
   so the acceleration swells the way the original does.
 
