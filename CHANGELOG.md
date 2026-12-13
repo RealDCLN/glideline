@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.2
+
+- Fixed: the glide travelled backwards, climbing towards the bike's nose instead of
+  carrying on the way you were going. Once the bike pitches past vertical its
+  flattened forward vector flips, and the steering term followed it: the mod
+  decelerated you through zero and then accelerated you the other way. Steering
+  now only nudges a glide that is already heading roughly the way the bike points,
+  so the thrust can slow a glide but can never reverse it.
+
+## 0.4.1
+
+- Fixed: the mod could silently start switched off. The on/off state was restored
+  from storage, so one F9 press in an earlier session left it doing nothing on
+  every launch after that. It now always starts armed.
+- The hotkey is ignored for the first half second after load, so a key read at
+  startup cannot toggle the mod on its own.
+- The HUD now reads `DISABLED - F9` instead of a bare `OFF`, and the load line
+  reports whether the mod came up armed.
+- Stopped printing the raw vehicle handle into the log, which came out as garbage
+  characters.
+
 ## 0.4.0
 
 - Fixed: the glide still went far too vertical. Vertical speed is no longer built

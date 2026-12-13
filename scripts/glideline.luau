@@ -1,5 +1,5 @@
 --[[
-    GlideLine v0.4.0
+    GlideLine v0.4.2
     GTA-V-style bike glide for GTA VI (build 1.0.2.1) running VISE 0.4.0+.
 
     Ride a bicycle or motorcycle, get airborne, lean back and hold your speed.
@@ -11,7 +11,7 @@
 ]]
 
 local PREFIX = "[glideline] "
-local VERSION = "0.4.0"
+local VERSION = "0.4.2"
 
 local VC_MOTORCYCLE = 8
 local VC_CYCLE = 13
@@ -70,7 +70,11 @@ for key, fallback in pairs({
 }) do
     cfg[key] = load_number("gl." .. key, fallback)
 end
-cfg.enabled = load_bool("gl.enabled", cfg.enabled)
+-- Always start armed. The on/off state used to be restored from storage, so one
+-- F9 press in an earlier session left the mod doing nothing on every launch after
+-- that, with no obvious sign of why.
+cfg.enabled = true
+save("gl.enabled", true)
 cfg.require_throttle = load_bool("gl.require_throttle", cfg.require_throttle)
 cfg.hud = load_bool("gl.hud", cfg.hud)
 cfg.debug = load_bool("gl.debug", cfg.debug)
@@ -96,6 +100,7 @@ local st = {
 }
 
 local beam = { speed = 0.0, lean = 0.0, alt = 0.0 }
+local since_load = 0.0
 local debug_accum = 0.0
 local dbg = { air = false, wheels = true, vz = 0.0, target = 0.0, angle = 0.0, hs = 0.0 }
 
@@ -157,7 +162,10 @@ end
 vise.on_tick(function(dt: number)
     local safe_dt = if dt > 0.0 and dt < 0.25 then dt else 0.0
 
-    if vise.input.just_pressed(cfg.hotkey) then
+    -- Give the input layer half a second to settle before trusting the hotkey,
+    -- so a key state read at load time cannot toggle the mod by itself.
+    since_load += safe_dt
+    if since_load > 0.5 and vise.input.just_pressed(cfg.hotkey) then
         cfg.enabled = not cfg.enabled
         save("gl.enabled", cfg.enabled)
         if not cfg.enabled then
@@ -204,8 +212,7 @@ vise.on_tick(function(dt: number)
                 st.bike = (ok_b1 and b1 == true) or (ok_b2 and b2 == true)
             end
         end
-        log(string.format("vehicle %s (class %s, bike=%s)",
-            tostring(veh):sub(1, 12),
+        log(string.format("vehicle changed: class %s, bike=%s",
             tostring(ok_cls and cls or "?"),
             tostring(st.bike)))
     end
@@ -246,7 +253,7 @@ vise.on_tick(function(dt: number)
     dbg.vz = vz
 
     if not cfg.enabled then
-        st.status = "OFF"
+        st.status = "DISABLED - " .. cfg.hotkey
         if st.active then
             release("disabled")
         end
@@ -307,26 +314,38 @@ vise.on_tick(function(dt: number)
 
     local dirx, diry = travel_dir(veh, fx, fy)
 
-    -- Keep every bit of horizontal momentum and add a gentle push along the
-    -- direction the bike is pointing, steering it round gradually.
+    -- Keep every bit of horizontal momentum and travel the way you are already
+    -- going. The bike's facing only nudges that direction, and only while it
+    -- still agrees with your travel: a nose pitched past vertical flips the
+    -- flattened forward vector, and following it turned glides into a slow
+    -- reverse towards the bike's nose.
     local hs = math.sqrt(vx * vx + vy * vy)
     local ux, uy = dirx, diry
     if hs > 0.05 then
         ux, uy = vx / hs, vy / hs
     end
-    local align = math.clamp(cfg.align * safe_dt * strength, 0.0, 1.0)
-    local mx = ux + (dirx - ux) * align
-    local my = uy + (diry - uy) * align
-    local ml = math.sqrt(mx * mx + my * my)
-    if ml > 1e-4 then
-        mx, my = mx / ml, my / ml
+
+    local mx, my = ux, uy
+    local agree = dirx * ux + diry * uy
+    if agree > 0.15 then
+        local align = math.clamp(cfg.align * safe_dt * strength, 0.0, 1.0)
+        mx = ux + (dirx - ux) * align
+        my = uy + (diry - uy) * align
+        local ml = math.sqrt(mx * mx + my * my)
+        if ml > 1e-4 then
+            mx, my = mx / ml, my / ml
+        end
     end
 
+    -- Speed only ever builds along the way you are already travelling, so the
+    -- thrust can slow a glide but can never turn it around.
     local nhs = hs + cfg.thrust * strength * safe_dt
     if nhs > cfg.cruise then
         nhs = nhs - (nhs - cfg.cruise) * math.clamp(cfg.bleed * safe_dt, 0.0, 1.0)
     end
     nhs = math.min(nhs, cfg.max_speed)
+
+    local nx, ny = mx * nhs, my * nhs
 
     -- Vertical speed is eased toward a target instead of being integrated from a
     -- thrust vector, so a raised nose can never become a rocket: the most you
@@ -339,8 +358,6 @@ vise.on_tick(function(dt: number)
     if nz > cfg.climb * 1.25 then
         nz = cfg.climb * 1.25
     end
-
-    local nx, ny = mx * nhs, my * nhs
 
     dbg.vz = nz
     dbg.target = target_vz
@@ -513,9 +530,10 @@ vise.ui.on_menu(function()
 end)
 
 log(string.format(
-    "loaded v%s on VISE %s (natives=%s, gravity_off_value=%s)",
+    "loaded v%s on VISE %s (natives=%s, armed=%s, gravity_off_value=%s)",
     VERSION,
     vise.version().version,
     tostring(vise.native.available()),
+    tostring(cfg.enabled),
     tostring(cfg.gravity_off_value)
 ))

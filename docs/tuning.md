@@ -26,7 +26,7 @@ Horizontal and vertical are handled separately, which is what keeps the glide fl
 ```
 heading = forward vector flattened to the ground plane
 hs      = |v.xy| + thrust * strength * dt        -- momentum kept, plus a push
-dir     = v.xy eased toward heading              -- steers with the bike
+dir     = v.xy, eased toward heading only while heading . v.xy > 0.15
 lean    = (forward.z - min_lean) / (1 - min_lean)
 auth    = lean * (0.35 + 0.65 * speed_factor)
 target  = max_climb * auth - sink * (1 - auth)   -- m/s
@@ -44,6 +44,12 @@ worst case is `Max climb` metres per second.
 
 Horizontal momentum is never damped at normal speeds. The only thing that ever
 takes speed away is the bleed above cruise speed.
+
+The direction guard matters more than it looks. Past 90 degrees of pitch the
+flattened forward vector points behind you, so an unguarded "steer toward the
+bike" turned glides into a reverse: the mod braked you to a stop and then pushed
+you the other way. Alignment now only applies when the bike's facing and your
+travel still agree, so speed can fall but direction cannot invert.
 
 ## Practical starting points
 
