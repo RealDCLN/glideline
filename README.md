@@ -1,3 +1,5 @@
+![GlideLine](assets/banner.png)
+
 # GlideLine
 
 Bike gliding for GTA VI on PC, through [VISE](https://portwatch-vi.xyz/mods/) (VI Script Extender).
