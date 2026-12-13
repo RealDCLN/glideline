@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0
+
+- Fixed: an imperfect glide fell faster than the vanilla game. While a glide runs
+  the vehicle's own gravity is off, so the only downward pull is this script, and
+  it was easing you down faster than gravity would have. Descent is now capped at
+  the game's own gravity, so a bad glide can never be worse than not having the mod.
+- Fixed: the angle window was effectively unhittable. It was measured in the
+  forward vector's vertical component with a parabolic fall-off, which left about
+  four degrees of usable band and a spike to aim at. It is now measured in degrees,
+  defaults to 37 degrees plus or minus 7, and the response is cubed so the top of
+  the band is a plateau instead of a peak.
+- The pitch now has to be right for a tenth of a second before a glide starts, so
+  rotating through the window on the way up a jump cannot engage it early.
+- Sliders are now Perfect pitch (degrees) and Window (degrees).
+
 ## 0.5.0
 
 - Reworked lift so that it peaks at one angle instead of growing with lean. Before,

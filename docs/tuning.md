@@ -6,91 +6,68 @@ in the `cfg` table at the top of `glideline.luau`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Thrust | 3.0 | m/s^2 added along the bike's heading while gliding. Gentle on purpose: with the vehicle's own gravity off, your momentum already carries you. |
-| Max climb | 2.0 | m/s. The most upward speed you can reach, and only when you are exactly on the sweet spot. This caps a glide at a few degrees of climb. |
-| Sink | 1.2 | m/s. How fast you descend when you are barely leaning back at all. |
-| Response | 0.55 | Seconds. How gently vertical speed eases toward its target. Higher feels heavier and more progressive, lower feels snappier. |
-| Ramp-up | 0.8 | Seconds for the glide to reach full strength after it engages. This is the "it builds up" part. |
+| Perfect pitch | 37 | Degrees nose-up at the sweet spot. Lower is flatter, higher is more nose-up. |
+| Window | 7 | Degrees either side of the sweet spot that still flies at all. Outside it the mod lets go and the game drops you normally. |
+| Max climb | 2.5 | m/s. The most upward speed you can reach, and only when you are on the sweet spot. |
+| Sink | 0.8 | m/s. How fast you descend when you are at the edge of the band. |
+| Thrust | 3.0 | m/s^2 added along the direction you are already travelling. |
+| Response | 0.55 | Seconds. How gently vertical speed eases toward its target. |
+| Ramp-up | 0.8 | Seconds for the glide to reach full strength after it engages. |
 | Cruise speed | 45.0 | m/s. Only speed above this bleeds off, so normal glides never lose momentum. |
 | Max speed | 70.0 | m/s hard cap. |
 | Min speed | 6.0 | m/s needed to start a glide (about 22 km/h). |
-| Perfect lean | 0.60 | The angle that flies, as the forward vector's vertical component. 0.60 is about 37 degrees nose-up. |
-| Window | 0.075 | How far either side of the sweet spot still flies at all, in the same units. 0.075 is roughly plus or minus 4 degrees. Outside it, the mod lets go and you fall normally. |
 | Min height | 1.2 | Metres above ground needed to start a glide, so wheelies and kerbs do not count. |
 | Require throttle | off | When on, you have to hold W or RT to keep gliding. |
 | Gravity off value | false | What gets sent to `SET_VEHICLE_GRAVITY` during a glide. Only change it if a port turns out to have the polarity backwards. |
 
 ## The model
 
-Horizontal and vertical are handled separately, which is what keeps the glide flat.
-
 ```
-heading = forward vector flattened to the ground plane
-hs      = |v.xy| + thrust * strength * dt        -- momentum kept, plus a push
-dir     = v.xy, eased toward heading only while heading . v.xy > 0.15
-off     = |forward.z - perfect_lean|            -- distance from the sweet spot
-support = 1 - (off / window)^2                  -- 1 at the sweet spot, 0 at the edge
-target  = max_climb * support * (0.4 + 0.6 * speed_factor)
+pitch   = asin(forward.z) in degrees
+off     = |pitch - perfect_pitch|
+off / window > 1  -> no glide at all, you fall normally
+support = 1 - (off / window)^3                  -- 1 on the sweet spot, 0 at the edge
+target  = max_climb * support * (0.4 + 0.6 * speed / max_speed)
         - sink * (1 - support)                  -- m/s
-v.z     = v.z + (target - v.z) * dt / response  -- eased, never integrated
-engage  when off < window; release when off > window * 1.6
+v.z     = ease(v.z -> target, dt / response)    -- but never drop faster than 9.8
 ```
 
-`strength` ramps from 0 to 1 over `Ramp-up` seconds, so nothing is applied instantly.
+Support is cubed rather than squared on purpose. Squared gives a spike: the middle
+of the band is easy to leave and there is almost no usable width. Cubed keeps a
+real plateau at the top, so a couple of degrees off still flies properly, and it
+falls away quickly near the edge where you want the trick to stop working.
 
-Vertical speed is a target that gets chased, not a force that gets integrated. That
-is deliberate. Integrating a thrust vector pointed along the bike is what made
-earlier builds climb straight up: as the nose passed 45 degrees the horizontal part
-of the thrust vanished while the vertical part kept growing, and there was nothing
-left to pull the trajectory back down. A chased target can never overshoot, so the
-worst case is `Max climb` metres per second.
+## The descent cap
 
-Horizontal momentum is never damped at normal speeds. The only thing that ever
-takes speed away is the bleed above cruise speed.
-
-The window is what makes the trick a trick. Lift is not a function of how far
-back you lean: it peaks at one angle and falls to zero at the edge of the window.
-Flat enough and you are just flying forward on momentum. Dead on the sweet spot and
-you creep upwards. Past the window the mod releases the bike and you fall the way
-the game normally drops you.
-
-The engage and release bands differ on purpose (window for engaging, 1.6x window
-for staying in it) so holding a good angle does not flicker on and off.
-
-The direction guard matters more than it looks. Past 90 degrees of pitch the
-flattened forward vector points behind you, so an unguarded "steer toward the
-bike" turned glides into a reverse: the mod braked you to a stop and then pushed
-you the other way. Alignment now only applies when the bike's facing and your
-travel still agree, so speed can fall but direction cannot invert.
+While a glide is running the vehicle's own gravity is switched off, which means
+this script is the only thing pulling you down. An earlier build eased vertical
+speed toward the sink target with a 0.55 s time constant, which for a bike that
+arrived still climbing was roughly double gravity: an imperfect glide fell harder
+than if the mod were not installed. Descent is now clamped to 9.8 m/s^2, so a bad
+glide is never worse than vanilla.
 
 ## Practical starting points
 
-- Still too easy to hold: narrow Window toward 0.04, which is roughly plus or
-  minus 2 degrees.
-- Too punishing to find: widen Window toward 0.12.
-- Sweet spot feels like the wrong angle: move Perfect lean. Lower is flatter,
-  higher is more nose-up.
-- Cannot hold height at all: raise Max climb toward 4, or lower Sink toward 0.5.
-- Sinks too fast when you ease off: lower Sink toward 0.5.
-- Feels like a suggestion rather than a glide: raise Thrust toward 6-8, raise Max climb.
-- Builds up too fast: raise Ramp-up toward 1.5.
-- Loses forward speed: raise Cruise speed, the bleed is the only thing that ever
-  takes speed away.
-- Wants to be harder to start: raise Min lean toward 0.5 and Min height toward 2.5.
-- Wants the original trick's rule that you must keep the throttle on: tick
-  Require throttle.
+- Cannot get it to hold at all: widen Window toward 12, or lower Min speed.
+- Too forgiving: narrow Window toward 4.
+- Sweet spot feels like the wrong angle: move Perfect pitch. Anything from about
+  25 to 50 is plausible depending on the bike.
+- Climbs too much when it is right: lower Max climb toward 1.0.
+- Glides forward but always sinks: lower Sink toward 0.3, or raise Max climb.
+- Want it to require pedalling: tick Require throttle.
 
 ## Reading the debug log
 
 With `Log state to vise.log` on, a gliding bike writes four lines a second:
 
 ```
-[glideline] state v=(12.4,3.1,1.8) |v|=12.9 lean=0.71 alt=8.2 vz=1.80->1.90 top=8 deg strength=1.00 grav=false
+[glideline] state pitch=37deg off=+1deg sup=0.98 |v|=31.4 vz=1.42->1.45 top=3deg strength=1.00 grav=false
 ```
 
-`top` is the angle of your trajectory in degrees, which is the number that matters.
-On a flat glide it should sit in single digits; if it reads 40+, the glide is
-climbing far too steeply for the speed you are carrying.
+`pitch` and `off` are what you need: `off` is how far you are from the sweet spot
+in degrees, and it has to stay under Window for the glide to continue at all.
+`top` is the angle of your trajectory in degrees; on a good glide it sits in the
+low single digits.
 
 ## Tuning for a specific port
 
