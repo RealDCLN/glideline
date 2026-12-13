@@ -1,5 +1,5 @@
 --[[
-    GlideLine v0.6.0
+    GlideLine v0.7.0
     GTA-V-style bike glide for GTA VI (build 1.0.2.1) running VISE 0.4.0+.
 
     Ride a bicycle or motorcycle, get airborne, hold the bike at the right pitch
@@ -10,7 +10,7 @@
 ]]
 
 local PREFIX = "[glideline] "
-local VERSION = "0.6.0"
+local VERSION = "0.7.0"
 
 local VC_MOTORCYCLE = 8
 local VC_CYCLE = 13
@@ -24,8 +24,8 @@ local GRAVITY = 9.8
 local cfg = {
     enabled = true,
     thrust = 3.0,          -- m/s^2 added along the direction you are travelling
-    climb = 2.5,           -- m/s, best climb rate, reached only on the sweet spot
-    sink = 0.8,            -- m/s, descent away from the sweet spot
+    climb = 3.0,           -- m/s, best climb rate, reached only on the sweet spot
+    sink = 0.6,            -- m/s, descent away from the sweet spot
     response = 0.55,       -- s, how gently vertical speed eases toward its target
     ramp = 0.8,            -- s, how long the glide takes to reach full strength
     align = 2.0,           -- 1/s, how fast horizontal travel follows the bike
@@ -33,10 +33,10 @@ local cfg = {
     cruise = 45.0,         -- m/s, speed above this bleeds off instead of building
     max_speed = 70.0,      -- m/s hard cap
     min_speed = 6.0,       -- m/s needed to start a glide
-    ideal_pitch = 37.0,    -- degrees nose-up at the sweet spot
-    pitch_window = 7.0,    -- degrees either side of it that still flies
+    ideal_pitch = 28.0,    -- degrees nose-up at the sweet spot
+    pitch_window = 14.0,   -- degrees either side of it that still flies
     min_height = 1.2,      -- metres above ground needed to start a glide
-    hold_time = 0.12,      -- s the pitch has to be right before a glide starts
+    hold_time = 0.08,      -- s the pitch has to be right before a glide starts
     require_throttle = false,
     hud = true,
     debug = true,
@@ -112,6 +112,8 @@ local beam = { speed = 0.0, lean = 0.0, alt = 0.0 }
 local debug_accum = 0.0
 local since_load = 0.0
 local angle_hold = 0.0
+local air_peak = -999.0
+local was_air = false
 local dbg = { air = false, wheels = true, vz = 0.0, target = 0.0, angle = 0.0, hs = 0.0 }
 
 local function log(msg: string)
@@ -253,6 +255,19 @@ vise.on_tick(function(dt: number)
     local lean = math.clamp(fz, -1.0, 1.0)
     local pitch = math.deg(math.asin(lean))
     local airborne = in_air == true
+
+    -- Record how far back the bike actually gets while it is off the ground. This
+    -- is what the sweet spot has to be tuned against; guessing it put the window
+    -- somewhere the bike never reached.
+    if airborne then
+        if pitch > air_peak then
+            air_peak = pitch
+        end
+    elseif was_air then
+        log(string.format("airtime peaked at %.0f deg nose-up", air_peak))
+        air_peak = -999.0
+    end
+    was_air = airborne
 
     st.lean = lean
     st.pitch = pitch
@@ -454,7 +469,7 @@ vise.ui.on_hud(function()
         return
     end
 
-    local w, h = 208.0, 46.0
+    local w, h = 208.0, 62.0
     local vw = select(1, vise.ui.viewport_size())
     local x = if vw > 0 then vw - w - 24.0 else 400.0
     local y = 24.0
@@ -474,6 +489,10 @@ vise.ui.on_hud(function()
             0.82, 0.88, 0.96, 1.0
         )
     end
+
+    local detail = string.format("pitch %.0f deg  off %+.0f  sup %.0f%%",
+        st.pitch, st.off, st.support * 100.0)
+    vise.ui.draw_text(x + 12.0, y + 42.0, detail, 0.72, 0.78, 0.88, 1.0)
 end)
 
 -- ---------------------------------------------------------------------------
@@ -576,6 +595,8 @@ vise.ui.on_menu(function()
         vise.ui.separator()
         vise.ui.text(string.format("pitch %.0f deg  off %+.0f  support %.0f%%  top %.0f deg",
             st.pitch, st.off, st.support * 100.0, dbg.angle))
+        vise.ui.text(string.format("peak this airtime %.0f deg   band %.0f to %.0f",
+            air_peak, cfg.ideal_pitch - cfg.pitch_window, cfg.ideal_pitch + cfg.pitch_window))
         vise.ui.text(string.format("air=%s wheels=%s  vz %.2f  target %+.2f  strength %.2f",
             tostring(dbg.air), tostring(dbg.wheels), dbg.vz, dbg.target, st.strength))
     end, { x = 64.0, y = 40.0, w = 400.0, h = 640.0 })

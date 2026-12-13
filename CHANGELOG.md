@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0
+
+- Moved the sweet spot down to 28 degrees and widened the band to plus or minus
+  14, so 14 to 42 degrees of nose-up all flies. The previous 37 plus or minus 7 was
+  a guess at how far the bike pitches, and on bikes that never reach it the mod
+  simply never engaged.
+- The HUD now shows the bike's pitch, how far it is from the sweet spot and the
+  support it is getting, all the time you are on a bike, so the angle is no longer
+  something you have to infer.
+- The log records the peak nose-up angle of every airtime, and the menu shows it,
+  so the sweet spot can be set from a real measurement instead of a guess.
+- Slightly stronger lift (3.0 m/s) and weaker sink (0.6 m/s), and the engage hold
+  is down to 0.08 s.
+
 ## 0.6.0
 
 - Fixed: an imperfect glide fell faster than the vanilla game. While a glide runs
