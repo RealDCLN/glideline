@@ -345,8 +345,8 @@ extracted runner bundle under `tools/` (not in the runner folder): run
 reinstall/update VISE.
 
 The temp VISE bundle/SDK may be gone after a cleanup. Re-download the VISE
-0.4.0 runner bundle and offline Luau SDK from the VISE release and verify
-against its `SHA256SUMS.txt`.
+0.4.0 runner bundle and offline Luau SDK from the VISE release page
+(https://letilav0.github.io/VISE/) and verify against its `SHA256SUMS.txt`.
 
 ### Toggle tool (`VISE-Mods.cmd`)
 
