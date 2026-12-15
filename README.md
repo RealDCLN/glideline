@@ -148,6 +148,12 @@ are untested rather than unsupported.
 - **Settings are per script file.** They live in `scripts/.data/glideline.json` and
   survive updates. Delete that file to reset everything.
 
+## Development
+
+Working on the code? [docs/development.md](docs/development.md) explains how the
+script works, the natives it calls, the local dev loop and offline load check, the
+history behind the physics tuning, and how releases are built.
+
 ## Uninstall
 
 Delete `scripts/glideline.luau` and `scripts/fonts/Rajdhani-SemiBold.ttf`. Nothing

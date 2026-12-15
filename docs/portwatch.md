@@ -1,16 +1,22 @@
 # PortWatch submission
 
-Everything the submission form asks for, ready to paste. Replace the URLs once the
-repo and the release exist.
+Everything the submission form asks for, ready to paste.
+
+**Status: not submitted yet.** The repo and release exist (latest v1.0.1); the user
+asked to hold off on PortWatch for now. Before submitting, refresh the version tag
+below to the latest release, and add gallery screenshots captured in gameplay.
+Banner and icon URLs point at `assets/banner.png` and `assets/icon.png` on
+raw.githubusercontent.com.
 
 | Field | Value |
 | --- | --- |
 | Name | GlideLine |
 | Category | Fun |
 | Repository | https://github.com/RealDCLN/glideline |
-| Version tag | v1.0.0 |
+| Version tag | v1.0.1 |
 | Licence | MIT |
 | Tested ports | vodka (Windows), build 1.0.2.1 |
+| Release URL | https://github.com/RealDCLN/glideline/releases/tag/v1.0.1 |
 
 ## Short summary (220 max)
 
