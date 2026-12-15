@@ -442,9 +442,9 @@ Earlier tags: `v1.0.0` (`23424cf`).
 
       git -c user.name="DCLN" -c user.email="RealDCLN@users.noreply.github.com" commit -m "..."
 
-  Keeping author/committer as `DCLN` keeps the public history consistent. The
-  local bare mirror `D:\mega\Github\glideline.git` is separate; pushing to
-  GitHub (`origin main`) is what matters.
+  Keeping author/committer as `DCLN` keeps the public history consistent.
+  Pushing `main` and tags to GitHub is what publishes a release; any separate
+  local mirror or backup is not needed for that.
 
 ### Release steps
 
