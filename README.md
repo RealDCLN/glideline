@@ -2,7 +2,7 @@
 
 # GlideLine
 
-Bike gliding for GTA VI on PC, through [VISE](https://portwatch-vi.xyz/mods/) (VI Script Extender).
+Bike gliding for GTA VI on PC, through [VISE](https://github.com/letilav0/VISE) (VI Script Extender).
 
 In GTA V you could get a BMX or a motorbike to hover and glide for over a minute: get
 airborne, lean the bike back, keep the throttle on. Rockstar patched it, players
@@ -31,25 +31,101 @@ while you are in the air.
 ## Requirements
 
 - Grand Theft Auto VI on PC, build **1.0.2.1**, story mode only
-- [VISE](https://portwatch-vi.xyz/mods/) 0.4.0 or newer
+- [VISE](https://github.com/letilav0/VISE/releases) **0.4.0 or newer**
 - Windows x64
 
 ## Install
 
-1. Install VISE into the folder that holds the executable you launch the game with.
-2. Copy the `scripts` folder from the release into that same folder.
+### Quick install (Windows, recommended)
 
-You should end up with:
+The repository includes a one-click installer. Download this repository (green
+**Code** button -> **Download ZIP**), extract it, then double-click
+**`Install-GlideLine.cmd`**.
 
-    <runner folder>/
-      scripts/
-        glideline.luau
-        fonts/Rajdhani-SemiBold.ttf
+The installer:
+
+- finds VODKA or another common runner folder, or asks you for it;
+- installs [VISE](https://github.com/letilav0/VISE/releases) if it is not already
+  present, downloading the latest official Windows runner bundle and checking its
+  SHA-256 against VISE's `SHA256SUMS.txt`;
+- copies `glideline.luau` and its HUD font into `<runner folder>\scripts`;
+- leaves existing files backed up beside the originals before replacing them;
+- never modifies game files or saves.
+
+You can also run it from a terminal. `-RunnerDir` is the folder that contains
+`vodka.exe` (or `larp.exe`, `victory.exe`, ...):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\Install-GlideLine.ps1 -RunnerDir "<runner folder>"
+```
+
+If VISE is already installed, the installer keeps it. Useful options:
+
+| Option | Effect |
+| --- | --- |
+| `-ForceVise` | Update or reinstall VISE even if it is already present |
+| `-SkipVise` | Only copy GlideLine's files (for example, to update the script) |
+| `-ViseBundle "<path>"` | Use a local VISE runner bundle ZIP or extracted folder instead of downloading |
+
+Run `Get-Help .\tools\Install-GlideLine.ps1 -Detailed` for the built-in help.
+
+### Manual install (about a minute)
+
+1. Install VISE 0.4.0 or newer into the folder that holds the executable you launch
+   the game with (`vodka.exe`, `larp.exe`, `victory.exe`, `foxhound.exe`, ...). The
+   VISE Windows runner bundle includes `Install-VISE.cmd`; you can also use its
+   `tools\vise-manage.py` CLI.
+
+   VODKA users: this is the folder that contains `vodka.exe`. The VODKA launcher
+   shows it under **Settings -> Launcher -> Folders**.
+
+2. Copy the release's `scripts` folder over the runner's `scripts` folder:
+
+   ```
+   <runner folder>/
+     scripts/
+       glideline.luau
+       fonts/
+         Rajdhani-SemiBold.ttf
+         OFL.txt
+   ```
+
+3. Start the game normally.
 
 The font is optional. Without it the HUD falls back to the overlay's own font, which
 is smaller. Nothing else in the game folder is modified.
 
-Full steps, including how to check the install, are in [docs/install.md](docs/install.md).
+For a longer walkthrough (including verification, toggling, updating, uninstalling
+and troubleshooting), see [docs/install.md](docs/install.md).
+
+## Verify it works
+
+When the game starts, VISE writes `<runner folder>\vise.log`. A healthy install
+contains lines like:
+
+```
+[glideline] loaded v1.0.1 on VISE ... platform windows (natives=true, storage=true, hud=true, menu=true, armed=true)
+[glideline] all 10 required natives resolved
+```
+
+Then get on a bicycle or motorcycle, build some speed (about 85 km/h or more on a
+motorbike), pull back as you leave the ground and keep the throttle on. The HUD in
+the top right turns green and says `GLIDING` with a timer.
+
+Press **Insert** at any time for the overlay: the GlideLine window has the status,
+the HUD toggle and every tuning slider.
+
+## Turn GlideLine on or off
+
+- **VODKA launcher:** open **Mods**. VISE has its own section, separate from **Native
+  mods**. Use the **VISE** switch to turn VISE on or off, or toggle the
+  **`glideline.luau`** row to switch just this mod. Keep `vise-luau.asi` enabled for
+  scripts to run. Close the game before switching; changes apply on the next launch.
+- **Other runners:** rename `<runner folder>\scripts\glideline.luau` to
+  `glideline.luau.disabled` (or move it out) to disable it. Rename it back to enable
+  it. Alternatively use the **Luau Scripts** page in the VISE Menu.
+- **In game:** press **F9** to toggle GlideLine for the current session. It always
+  starts enabled again on the next launch. Press **Insert** for the VISE overlay.
 
 ## Controls
 
@@ -67,9 +143,11 @@ throttle on.
 Get the bike up to speed, find something to launch off, and pull back as you leave the
 ground. The HUD in the top right tells you what the bike is doing:
 
-    GLIDELINE
-    GLIDING                    3.4s  92 km/h
-    pitch 31  off +1  lift 99  glide 99
+```
+GLIDELINE
+GLIDING                    3.4s  92 km/h
+pitch 31  off +1  lift 99  glide 99
+```
 
 - `pitch` is the bike's nose-up angle in degrees.
 - `off` is how far that is from the perfect angle, 30 degrees.
@@ -113,25 +191,30 @@ The full model, plus what to change when it feels wrong, is in
 
 The script uses only natives that VISE has verified for build 1.0.2.1 and no memory
 patches, so it should survive game updates that VISE itself survives. Other runners
-are untested rather than unsupported.
+with VISE are untested rather than unsupported.
 
 ## Troubleshooting
 
-- **`[glideline] loaded ... natives=false` in `vise.log`** — VISE found the runner but
-  not the game image. Either the build is not 1.0.2.1 or VISE is installed next to the
-  wrong executable.
-- **Nothing happens in the air** — check the HUD: if `pitch` is far from 30 or the
+- **`[glideline] loaded ... natives=false` in `vise.log`** - VISE found the runner
+  but not the game image. Either the build is not 1.0.2.1, or VISE is installed next
+  to the wrong executable. Make sure VISE is in the same folder as the executable you
+  actually launch.
+- **Nothing happens in the air** - check the HUD: if `pitch` is far from 30 or the
   speed is under 29 km/h, that is the mod working correctly. See the tuning guide.
-- **F9 does nothing** — the mod starts enabled on every launch. If the HUD shows
-  `DISABLED - F9`, something toggled it; press F9 again.
-- **No HUD at all** — the overlay is off. Set `enable_overlay = true` in `vise.ini`
-  next to the runner and restart the game, then press Insert.
-- **`missing natives: ...` in `vise.log`** — the game build has moved one of the
+- **F9 does nothing** - the mod starts enabled on every launch. If the HUD shows
+  `DISABLED - F9`, something toggled it; press F9 again. If another overlay also
+  uses F9 (for example VODKA's performance overlay), change that overlay's key so
+  the two do not conflict.
+- **No HUD at all** - the overlay is off. Set `enable_overlay = true` under `[vise]`
+  in `vise.ini` next to the runner and restart the game, then press Insert.
+- **`missing natives: ...` in `vise.log`** - the game build has moved one of the
   natives GlideLine is built on. It will not guess: the mod stays loaded but inert.
   Check for a VISE update that covers your build. The load line above it says which
   VISE version and ABI you are on.
-- **`no HUD bridge in this VISE build`** — the overlay is not available, so there is
+- **`no HUD bridge in this VISE build`** - the overlay is not available, so there is
   no readout and no settings window. The glide still works; F9 still toggles it.
+
+More help is in [docs/install.md](docs/install.md#troubleshooting).
 
 ## Known limitations
 
@@ -156,8 +239,15 @@ history behind the physics tuning, and how releases are built.
 
 ## Uninstall
 
-Delete `scripts/glideline.luau` and `scripts/fonts/Rajdhani-SemiBold.ttf`. Nothing
-else is touched.
+1. Close the game.
+2. Delete `scripts/glideline.luau` and `scripts/fonts/Rajdhani-SemiBold.ttf` from the
+   runner folder. You can also delete `scripts/.data/glideline.json` to remove saved
+   settings.
+3. If you no longer want VISE, run its uninstaller (`Install-VISE.cmd /uninstall
+   "<runner folder>"` from the VISE bundle) or remove VISE's files. Other VISE scripts
+   and plugins are not touched by removing GlideLine.
+
+Nothing else in the game folder is modified.
 
 ## Credits and licence
 

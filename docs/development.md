@@ -13,10 +13,12 @@ If you only want to use the mod, start with the [README](../README.md) and
 | `scripts/fonts/OFL.txt` | Rajdhani's SIL OFL 1.1 licence. Must stay next to the font. |
 | `assets/banner.png` | 1280x720 banner for GitHub and PortWatch. |
 | `assets/icon.png` | 256x256 icon for GitHub and PortWatch. |
-| `docs/install.md` | Installing VISE and the mod, checking the log. |
+| `docs/install.md` | Installing VISE and the mod (automatic and manual), checking the log, toggling, updating, uninstalling and troubleshooting. |
 | `docs/tuning.md` | Every setting, the model equations, practical tuning advice. |
 | `docs/development.md` | This file. |
 | `docs/portwatch.md` | Prepared PortWatch submission text. **Not submitted yet.** |
+| `Install-GlideLine.cmd` | One-click Windows installer wrapper: finds the runner, installs VISE if needed, copies GlideLine and its font. |
+| `tools/Install-GlideLine.ps1` | PowerShell implementation of the installer; can also be run directly with options. |
 | `CHANGELOG.md` | Human-readable history, newest first. |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | Bug report template asking for build/runner/VISE/GlideLine versions and `[glideline]` log lines. |
 
@@ -321,64 +323,66 @@ testing. Read them before changing the physics.
     `safe_dt` of 0 on absurd `dt` prevents a hitching tick from throwing the
     bike.
 
-## Local development environment (dev machine)
+## Local development environment
 
-This is the setup the mod was built and tested on. Paths are the real ones on
-that machine; on another machine use your own equivalents.
+Use your own paths in place of the placeholders below. Nothing in this section is
+specific to one machine.
 
 | Thing | Where |
 | --- | --- |
-| Game | `D:\Games\Americas` (`game_scarlett_master.exe`, `appxmanifest.xml` version 1.0.2.1) |
-| Runner with VISE | `D:\Games\vodka-win64` (`vodka.exe`) |
-| Repo working tree | `D:\Projects\glideline` (clone of https://github.com/RealDCLN/glideline) |
-| Installed script | `D:\Games\vodka-win64\scripts\glideline.luau` + `scripts/fonts/` |
-| Saved settings | `D:\Games\vodka-win64\scripts\.data\glideline.json` |
-| Log | `D:\Games\vodka-win64\vise.log` |
-| VISE bundle + SDK (extracted, temp) | `%TEMP%\opencode\vise\runner\VISE-Runner-Bundle-0.4.0-windows-x64`, `%TEMP%\opencode\vise\sdk\VISE-Offline-Luau-0.1.0-windows-x64` |
-| Toggle tool | `D:\Games\vodka-win64\VISE-Mods.cmd` (+ Desktop shortcut "VISE Mods") |
+| Game folder | `<game folder>` (`game_scarlett_master.exe`, `appxmanifest.xml` version 1.0.2.1) |
+| Runner with VISE | `<runner folder>` (`vodka.exe`, `larp.exe`, `victory.exe`, ...) |
+| Repository checkout | `<repo>` (clone of https://github.com/RealDCLN/glideline) |
+| Installed script | `<runner folder>\scripts\glideline.luau` + `scripts\fonts\` |
+| Saved settings | `<runner folder>\scripts\.data\glideline.json` |
+| Log | `<runner folder>\vise.log` |
+| VISE bundle | Extracted official VISE Windows runner bundle (downloaded from the [VISE releases page](https://github.com/letilav0/VISE/releases) and verified against its `SHA256SUMS.txt`) |
+| Offline Luau demo | From the VISE release/developer SDK matching your VISE version, if included |
 
 `vise.ini` in the runner must have `enable_overlay = true`,
 `enable_luau_watch = true`, `tick_hz = 60`. `vise-manage.py` lives in the
 extracted runner bundle under `tools/` (not in the runner folder): run
-`python tools/vise-manage.py doctor --target "D:\Games\vodka-win64"` to confirm
-18 health checks, and `... install --target <dir> --bundle <zip>` to
-reinstall/update VISE.
+`python tools/vise-manage.py doctor --target "<runner folder>"` to check the
+install, and `... install --target "<runner folder>" --bundle <zip>` to
+reinstall or update VISE.
 
-The temp VISE bundle/SDK may be gone after a cleanup. Re-download the VISE
-0.4.0 runner bundle and offline Luau SDK from the VISE release page
-(https://letilav0.github.io/VISE/) and verify against its `SHA256SUMS.txt`.
+The VISE bundle and offline demo are not committed to this repo and may be removed
+from temporary folders by cleanup. Download the latest runner bundle (and, if you
+need it, the developer SDK/offline demo) from the
+[VISE releases page](https://github.com/letilav0/VISE/releases) and verify it
+against its `SHA256SUMS.txt`.
 
-### Toggle tool (`VISE-Mods.cmd`)
+### Toggling while testing
 
-Plain batch, no dependencies, refuses to run while `vodka.exe` or
-`vodka-launcher.exe` is active. Menu: 1 toggle everything (renames the
-`xinput1_4.dll` proxy <-> `xinput1_4.dll.off`; off = completely vanilla
-launch), 2 toggle GlideLine only (`scripts\glideline.luau` <->
-`glideline.luau.off`), 3 toggle all VISE scripts
-(`plugins\vise-luau.asi` <-> `.disabled`; overlay stays), 4 open `vise.log`.
-Args: `on`, `off`, `toggle`, `status`, `glideline`, `scripts`. It reads live
-state from the files every time and prints it.
+- **VODKA launcher:** open **Mods** and use the **VISE** switch or the
+  **`glideline.luau`** row. Changes apply on the next launch.
+- **Other runners:** rename `<runner folder>\scripts\glideline.luau` to
+  `glideline.luau.disabled` (or move it out of `scripts\`) to disable it. Rename it
+  back to enable it.
+- **In game:** the **VISE Menu -> Luau Scripts** page can enable or disable scripts
+  live.
 
 ### Dev loop
 
-1. Edit `D:\Projects\glideline\scripts\glideline.luau`.
+1. Edit `<repo>\scripts\glideline.luau`.
 2. Syntax/load check with the offline Luau harness (no game needed):
 
-       @("", "", "", "quit") | & "$env:TEMP\opencode\vise\sdk\VISE-Offline-Luau-0.1.0-windows-x64\bin\vise-offline-demo.exe" --watch "D:\Projects\glideline\scripts" 2>&1 | Select-Object -First 12
+       @("", "", "", "quit") | & "<vise-offline-demo.exe>" --watch "<repo>\scripts" 2>&1 | Select-Object -First 12
 
-   It should print `[Luau] [glideline] loaded vX.Y.Z on VISE 0.2.0 (ABI 1.1), platform windows (natives=false, ...)`.
-   A syntax error prints `Luau reload rejected` with a line number. (The offline
-   stub reports itself as VISE 0.2.0 and has no natives; `natives=false` there
-   is expected.)
-3. Copy the edited file (and any changed font) to `D:\Games\vodka-win64\scripts\`.
-   With the game running, VISE reloads it ~250 ms after the save.
+   It should print `[Luau] [glideline] loaded vX.Y.Z on VISE ...`. A syntax error
+   prints `Luau reload rejected` with a line number. The offline demo reports an
+   older VISE version and has no natives; `natives=false` there is expected.
+3. Copy the edited file (and any changed font) into `<runner folder>\scripts\`.
+   With the game running, VISE reloads it ~250 ms after the save. You can also run
+   `Install-GlideLine.cmd -RunnerDir "<runner folder>" -SkipVise` to copy the script
+   and fonts without reinstalling VISE.
 4. Play, watch the HUD, press Insert for the tuning window. When done, read
-   `vise.log`:
+   `<runner folder>\vise.log`:
 
-       Select-String -Path "D:\Games\vodka-win64\vise.log" -Pattern "glideline"
+       Select-String -Path "<runner folder>\vise.log" -Pattern "glideline"
 
-   If the installed script name ends in `.luau.off` (toggle tool), it will not
-   load - switch it back on with `VISE-Mods.cmd glideline`.
+   If a script is disabled (name ends in `.disabled` or `.off`), it will not load;
+   enable it again from the VODKA Mods tab, the VISE Menu or by renaming it back.
 5. Bump `VERSION` in the script, the header comment and `CHANGELOG.md` for any
    user-visible change, then commit.
 
@@ -454,11 +458,20 @@ Earlier tags: `v1.0.0` (`23424cf`).
    Linux/macOS. Use .NET `ZipFile` with `CreateEntryFromFile` and forward-slash
    entry names. The zip contains exactly:
 
+       Install-GlideLine.cmd
+       tools/Install-GlideLine.ps1
        scripts/glideline.luau
        scripts/fonts/Rajdhani-SemiBold.ttf
        scripts/fonts/OFL.txt
+       docs/install.md
+       docs/tuning.md
        README.md
        LICENSE
+
+   The installer and the two player docs are included so the one-click installer
+   and README links work from an extracted release. Keep `Install-GlideLine.cmd`
+   next to the `tools/` folder in the zip; the script locates `scripts/` relative to
+   its parent folder.
 
 3. Generate `SHA256SUMS.txt` containing `<sha256>  glideline-vX.Y.Z.zip` (two
    spaces).

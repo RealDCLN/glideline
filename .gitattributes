@@ -1,0 +1,2 @@
+# Windows command scripts must keep CRLF line endings in every checkout.
+*.cmd text eol=crlf

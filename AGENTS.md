@@ -14,9 +14,13 @@ Read [docs/development.md](docs/development.md) first. It covers:
 - the in-game testing checklist, release steps and publishing status.
 
 Other docs: [docs/tuning.md](docs/tuning.md) (settings and tuning advice),
-[docs/install.md](docs/install.md) (install/verify),
-[docs/portwatch.md](docs/portwatch.md) (prepared, **not yet submitted** -
-do not submit to PortWatch without the user's explicit go-ahead).
+[docs/install.md](docs/install.md) (automatic and manual install, verify, toggle,
+uninstall, troubleshooting), [docs/portwatch.md](docs/portwatch.md) (prepared, **not
+yet submitted** - do not submit to PortWatch without the user's explicit go-ahead).
+
+The one-click Windows installer is `Install-GlideLine.cmd` with
+`tools/Install-GlideLine.ps1`. It should stay PowerShell 5.1 compatible, never touch
+game files or saves, and never include machine-specific paths or personal data.
 
 ## Non-negotiable rules
 

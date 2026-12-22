@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+Documentation and installation improvements. No change to the mod itself or its
+defaults.
+
+- Added a one-click Windows installer (`Install-GlideLine.cmd` and
+  `tools/Install-GlideLine.ps1`). It finds the runner folder (including VODKA's
+  saved path), installs or verifies VISE from the official release with SHA-256
+  verification, copies GlideLine's script and font, backs up replaced files, and
+  never touches game files or saves.
+- Rewrote the README install section and expanded `docs/install.md` into a full
+  walkthrough: automatic and manual install, verifying `vise.log`, turning GlideLine
+  on and off from the VODKA Mods tab or other runners, updating, uninstalling and
+  troubleshooting.
+- Updated the development guide to use generic placeholders instead of
+  machine-specific paths, removed references to local-only helper tools, and updated
+  the release packaging list to include the installer and player docs.
+- Updated the PortWatch submission draft's install steps to mention the installer.
+
 ## 1.0.1
 
 Hardening. No change to how the glide feels.
