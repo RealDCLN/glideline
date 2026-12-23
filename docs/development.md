@@ -17,8 +17,8 @@ If you only want to use the mod, start with the [README](../README.md) and
 | `docs/tuning.md` | Every setting, the model equations, practical tuning advice. |
 | `docs/development.md` | This file. |
 | `docs/portwatch.md` | Prepared PortWatch submission text. **Not submitted yet.** |
-| `Install-GlideLine.cmd` | One-click Windows installer wrapper: finds the runner, installs VISE if needed, copies GlideLine and its font. |
-| `tools/Install-GlideLine.ps1` | PowerShell implementation of the installer; can also be run directly with options. |
+| `Install-GlideLine.cmd` | One-click Windows installer wrapper: finds the runner, installs a minimal VISE, copies GlideLine and its font. |
+| `tools/Install-GlideLine.ps1` | PowerShell implementation of the installer; can also be run directly with options (trims optional VISE extras by default). |
 | `CHANGELOG.md` | Human-readable history, newest first. |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | Bug report template asking for build/runner/VISE/GlideLine versions and `[glideline]` log lines. |
 
@@ -340,8 +340,10 @@ specific to one machine.
 | Offline Luau demo | From the VISE release/developer SDK matching your VISE version, if included |
 
 `vise.ini` in the runner must have `enable_overlay = true`,
-`enable_luau_watch = true`, `tick_hz = 60`. `vise-manage.py` lives in the
-extracted runner bundle under `tools/` (not in the runner folder): run
+`enable_luau_watch = true`, `tick_hz = 60`. Only `plugins/vise-luau.asi` is needed by
+GlideLine; the installer removes VISE's optional trainer, M&K, textures, VFS, locales,
+example scripts, libraries and tools from a fresh install. `vise-manage.py` lives in
+the extracted runner bundle under `tools/` (not in the runner folder): run
 `python tools/vise-manage.py doctor --target "<runner folder>"` to check the
 install, and `... install --target "<runner folder>" --bundle <zip>` to
 reinstall or update VISE.

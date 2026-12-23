@@ -85,8 +85,9 @@ exactly right is hard, which is the point.
 Install [VISE](https://github.com/letilav0/VISE/releases) 0.4.0 or newer into the
 folder that holds the executable you launch the game with. Then copy the release's
 `scripts` folder into that same folder (or run the included `Install-GlideLine.cmd`,
-which installs VISE if needed and copies the script and font for you). No game files
-or saves are touched.
+which installs only the minimum VISE files GlideLine needs, drops VISE's optional
+trainer/plugins/examples, and copies the script and font for you). No game files or
+saves are touched.
 
 ### Notes
 

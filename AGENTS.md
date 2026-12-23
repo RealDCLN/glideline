@@ -19,8 +19,11 @@ uninstall, troubleshooting), [docs/portwatch.md](docs/portwatch.md) (prepared, *
 yet submitted** - do not submit to PortWatch without the user's explicit go-ahead).
 
 The one-click Windows installer is `Install-GlideLine.cmd` with
-`tools/Install-GlideLine.ps1`. It should stay PowerShell 5.1 compatible, never touch
-game files or saves, and never include machine-specific paths or personal data.
+`tools/Install-GlideLine.ps1`. It installs a minimal VISE (core + `vise-luau.asi`)
+and trims the optional VISE trainer, plugins, locales, example scripts, libraries and
+tools from a fresh install unless `-KeepViseExtras` is passed. Keep it PowerShell 5.1
+compatible, never touch game files or saves, and never include machine-specific paths
+or personal data.
 
 ## Non-negotiable rules
 

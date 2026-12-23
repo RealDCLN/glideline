@@ -27,6 +27,11 @@
 .PARAMETER SkipVise
     Do not install or update VISE; only install GlideLine's files.
 
+.PARAMETER KeepViseExtras
+    Keep the optional extras that ship in the VISE bundle (VISE trainer menu,
+    mouse/keyboard, texture and VFS plugins, locales, example scripts, tools).
+    By default a fresh VISE install is trimmed to only what GlideLine needs.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\tools\Install-GlideLine.ps1
 
@@ -42,7 +47,9 @@ param(
 
     [switch]$ForceVise,
 
-    [switch]$SkipVise
+    [switch]$SkipVise,
+
+    [switch]$KeepViseExtras
 )
 
 $ErrorActionPreference = 'Stop'
@@ -392,6 +399,38 @@ function Install-Vise([string]$Folder, [string]$LocalBundle, [string]$TempRoot) 
     Write-Ok 'VISE installed.'
 }
 
+function Remove-ViseExtras([string]$Folder) {
+    $extras = @(
+        'plugins\vise-menu.asi',
+        'plugins\vise-mnk.asi',
+        'plugins\vise-textures.asi',
+        'plugins\vise-vfs.asi',
+        'plugins\vise-console.asi',
+        'plugins\locales',
+        'plugins\.disabled',
+        'scripts\examples',
+        'scripts\lib',
+        'scripts\.disabled',
+        'tools'
+    )
+    $removed = 0
+    foreach ($rel in $extras) {
+        $target = Join-Path $Folder $rel
+        if (Test-Path -LiteralPath $target) {
+            Remove-Item -LiteralPath $target -Recurse -Force
+            $removed++
+        }
+    }
+    if ($removed -gt 0) {
+        Write-Ok ("Trimmed VISE to the minimum: removed {0} optional extras (trainer, M&K, textures, VFS, examples and tools)." -f $removed)
+    }
+    foreach ($required in @('vise_core.dll', 'xinput1_4.dll', 'vise.ini', 'plugins\vise-luau.asi', 'profiles\1.0.2.1.json', 'profiles\natives.1.0.2.1.json')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Folder $required) -PathType Leaf)) {
+            Stop-Installer ("VISE install is incomplete: {0} is missing." -f $required)
+        }
+    }
+}
+
 function Copy-FileWithBackup([string]$Source, [string]$Destination, [string]$Label) {
     if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
         return $false
@@ -472,6 +511,9 @@ function Main {
             New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
         }
         Install-Vise $runner.Folder $ViseBundle $tempRoot
+        if (-not $KeepViseExtras) {
+            Remove-ViseExtras $runner.Folder
+        }
     }
 
     $scriptsDir = Join-Path $runner.Folder 'scripts'

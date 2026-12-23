@@ -7,17 +7,22 @@ defaults.
 
 - Added a one-click Windows installer (`Install-GlideLine.cmd` and
   `tools/Install-GlideLine.ps1`). It finds the runner folder (including VODKA's
-  saved path), installs or verifies VISE from the official release with SHA-256
-  verification, copies GlideLine's script and font, backs up replaced files, and
-  never touches game files or saves.
-- Rewrote the README install section and expanded `docs/install.md` into a full
-  walkthrough: automatic and manual install, verifying `vise.log`, turning GlideLine
-  on and off from the VODKA Mods tab or other runners, updating, uninstalling and
+  saved path), installs the minimum VISE runtime from the official release with
+  SHA-256 verification (core, profiles and `vise-luau.asi` only), copies
+  GlideLine's script and font, backs up replaced files, and never touches game
+  files or saves.
+- The installer trims VISE's optional trainer/menu, mouse-keyboard, texture, VFS,
+  locale, example script, library and tool files from a fresh install. Pass
+  `-KeepViseExtras` to keep the full stock bundle.
+- Rewrote and shortened the README and `docs/install.md` around the minimal
+  install: automatic installer, exact minimum file list, verifying `vise.log`,
+  toggling from the VODKA Mods tab or other runners, updating, uninstalling and
   troubleshooting.
 - Updated the development guide to use generic placeholders instead of
   machine-specific paths, removed references to local-only helper tools, and updated
   the release packaging list to include the installer and player docs.
-- Updated the PortWatch submission draft's install steps to mention the installer.
+- Updated the PortWatch submission draft's install steps to mention the minimal
+  installer.
 
 ## 1.0.1
 
